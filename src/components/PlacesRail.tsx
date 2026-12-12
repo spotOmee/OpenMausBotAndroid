@@ -11,7 +11,7 @@
 // are grouped by account with a thin divider, and a click on another account's tile switches to it first (main does that).
 // Where main puts the window's own rail in the top bar of the page beside it, the same places are tabs there (PlaceTabs),
 // with ⋯ and ＋ at their end and no foot; menus and sheets open under the bar.
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Check, Cloud, House, Laptop, Loader2, MoreHorizontal, Plus, Search, Server } from "lucide-react";
 import type { CloudSwatch } from "../../electron/cloud-list.mjs";
 import type { PlaceColorOutcome } from "../../electron/place-look.mjs";
