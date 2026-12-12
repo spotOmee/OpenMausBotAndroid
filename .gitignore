@@ -48,3 +48,12 @@ deploy/podman/.env
 deploy/podman/.env.*
 !deploy/podman/.env.example
 /.env
+
+# Android port staged runtimes and build outputs
+android/.gradle/
+android/**/build/
+android/local.properties
+android/keystore.properties
+android/app/src/main/jniLibs/
+android/app/src/main/assets/omb-runtime/
+final-apk/

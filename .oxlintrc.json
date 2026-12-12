@@ -19,18 +19,40 @@
     "release/**",
     "third_party/**",
     "packages/phone-protocol/src/open-bot-avatar/**",
-    "electron/resources/**"
+    "electron/resources/**",
+    "android/.gradle/**",
+    "android/**/build/**",
+    "android/app/src/main/assets/**"
   ],
   "overrides": [
     {
-      "files": ["packages/phone-protocol/**"],
+      "files": [
+        "packages/phone-protocol/**"
+      ],
       "rules": {
-        "no-restricted-imports": ["error", {
-          "patterns": [{ "group": ["node:*"], "message": "The phone imports this package: no Node modules." }]
-        }],
-        "no-restricted-globals": ["error",
-          { "name": "window", "message": "The phone imports this package: no DOM." },
-          { "name": "document", "message": "The phone imports this package: no DOM." }
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "node:*"
+                ],
+                "message": "The phone imports this package: no Node modules."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "window",
+            "message": "The phone imports this package: no DOM."
+          },
+          {
+            "name": "document",
+            "message": "The phone imports this package: no DOM."
+          }
         ]
       }
     }
