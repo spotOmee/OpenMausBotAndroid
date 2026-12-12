@@ -162,10 +162,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.0-build-${{ github.run_number }}"
+          gh release delete "$TAG" -y 2>/dev/null || true
           gh release create "$TAG" final-apk/*.apk \
-            --title "APK Build #${{ github.run_number }}" \
-            --notes "Automated Android build #${{ github.run_number }}. Verified and ready for installation." \
-            --clobber || true
+            --title "OpenMausBot Android #${{ github.run_number }}" \
+            --notes "Automated full Android build #${{ github.run_number }} (Node 24.23.0 Bionic runtime, PRoot, Accessibility CUA, native TTS/STT, WebView panes, touchscreen gestures)."
           echo "release_url=https://github.com/${{ github.repository }}/releases/tag/${TAG}" >> $GITHUB_OUTPUT
 
       - name: Deliver APK to Telegram (Auto-Bypass 50 MB Limit)
@@ -210,18 +210,26 @@ jobs:
               with urllib.request.urlopen(req, timeout=120) as r:
                   return json.loads(r.read())
 
-          for apk in glob.glob('final-apk/*.apk'):
+          apks = sorted(glob.glob('final-apk/*.apk'), key=lambda p: (0 if 'arm64' in p else 1, p))
+          if release_url:
+              send_msg(f'OpenMausBot Android Release: {release_url}')
+          for apk in apks:
               sz = os.path.getsize(apk)
               fname = os.path.basename(apk)
               mb = sz / (1024*1024)
               if sz <= 50331648:
-                  send_doc(apk, f'APK Built: {fname} ({mb:.2f} MB)')
+                  res = send_doc(apk, f'APK Built: {fname} ({mb:.2f} MB)')
+                  if not res.get('ok'):
+                      raise RuntimeError(f'Telegram sendDocument failed: {res}')
               else:
                   send_msg(f'Large APK Built: {fname} ({mb:.2f} MB)\nDirect download: {release_url}')
-                  os.makedirs('/tmp/splits', exist_ok=True)
-                  subprocess.run(['zip', '-s', '45m', f'/tmp/splits/{fname}.zip', apk], check=True)
-                  for part in sorted(glob.glob('/tmp/splits/*')):
-                      send_doc(part, f'Part: {os.path.basename(part)}')
+                  part_dir = os.path.join('/tmp/splits', fname)
+                  os.makedirs(part_dir, exist_ok=True)
+                  subprocess.run(['zip', '-j', '-s', '45m', f'{part_dir}/{fname}.zip', apk], check=True)
+                  for part in sorted(glob.glob(f'{part_dir}/*')):
+                      res = send_doc(part, f'Part: {os.path.basename(part)}')
+                      if not res.get('ok'):
+                          raise RuntimeError(f'Telegram sendDocument failed: {res}')
           "
 
       - name: Notify Telegram on Failure

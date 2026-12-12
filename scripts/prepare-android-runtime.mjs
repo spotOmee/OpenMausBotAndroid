@@ -99,6 +99,23 @@ function safeLibName(soname) {
   return `libomb_${clean.replace(/[^A-Za-z0-9_]/g, "_")}.so`;
 }
 
+function pruneNonAndroidBinaries(dir) {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    const lower = entry.name.toLowerCase();
+    if (entry.isDirectory()) {
+      if (/(?:darwin|win32|windows|linux-x64|linux-arm64|ia32)/.test(lower) && !lower.includes("android")) {
+        rmSync(full, { recursive: true, force: true });
+      } else {
+        pruneNonAndroidBinaries(full);
+      }
+    } else if (/\.(?:exe|dll|dylib)$/.test(lower) || (lower.endsWith(".node") && !lower.includes("android"))) {
+      rmSync(full, { force: true });
+    }
+  }
+}
+
 function findExtractedLibs(libDir) {
   const byName = new Map();
   if (!existsSync(libDir)) return byName;
@@ -258,6 +275,7 @@ async function main() {
     }, null, 2));
     run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], depsWork);
     cpSync(join(depsWork, "node_modules"), join(ASSETS_RUNTIME, "node_modules"), { recursive: true });
+    pruneNonAndroidBinaries(join(ASSETS_RUNTIME, "node_modules"));
   } finally {
     rmSync(depsWork, { recursive: true, force: true });
   }
