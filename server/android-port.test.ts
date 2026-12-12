@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultAndroidPermissions, isAndroidPlatform } from "../shared/android-capabilities.ts";
 import { androidShellExecutable, parseAndroidDnsServers } from "./android-bootstrap.ts";
 import { androidBridgeConfig, isAndroidBridgeConfigured } from "./android-bridge.ts";
+import { decodeServerWebSocketFrames, encodeClientWebSocketFrame } from "./android-parent.ts";
 import { ANDROID_CUA_TOOLS, callAndroidCuaTool, handleAndroidMcpRequest } from "./android-cua-mcp.ts";
 import { browserEngineKind, browserPaneWanted } from "./browser/config.ts";
 import { decodeCuaConnection } from "./local-computer.ts";
@@ -76,5 +77,15 @@ describe("Android server port", () => {
       height: 2400,
     }));
     expect(shotResp.content[0]).toEqual({ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" });
+  });
+
+  it("encodes and decodes RFC 6455 parent-port WebSocket frames without ws dependency", () => {
+    const raw = JSON.stringify({ type: "openmausbot:browser-pane", op: "hello" });
+    const frame = encodeClientWebSocketFrame(0x1, Buffer.from(raw, "utf8"), Buffer.from([1, 2, 3, 4]));
+    const { frames, remainder } = decodeServerWebSocketFrames(frame);
+    expect(remainder.length).toBe(0);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.opcode).toBe(0x1);
+    expect(frames[0]?.payload.toString("utf8")).toBe(raw);
   });
 });

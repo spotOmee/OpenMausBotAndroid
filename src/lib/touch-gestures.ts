@@ -120,9 +120,7 @@ export function touchContextMenuProps(
     options,
   );
   return {
-    onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
-      onOpen(event);
-    },
+    onContextMenu: onOpen as unknown as (event: ReactMouseEvent<HTMLElement>) => void,
     ...touch,
   };
 }

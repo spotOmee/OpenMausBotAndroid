@@ -91,7 +91,7 @@ jobs:
           pnpm lint
           pnpm check:layers
           pnpm i18n:check
-          pnpm exec vitest run server/android-port.test.ts server/local-computer.test.ts server/tts/system-voices.test.ts server/browser/config.test.ts src/lib/touch-gestures.test.ts src/lib/desktop-android.test.ts src/lib/desktop.test.ts src/lib/local-computer.test.ts src/components/touch-actions.test.ts src/locales/vocabulary.test.ts scripts/testing/file-size-ratchet.test.ts scripts/ci-workflow.test.ts
+          pnpm exec vitest run server/android-port.test.ts server/local-computer.test.ts server/tts/system-voices.test.ts server/browser/config.test.ts src/lib/touch-gestures.test.ts src/lib/desktop-android.test.ts src/lib/desktop.test.ts src/lib/local-computer.test.ts src/components/touch-actions.test.ts src/locales/vocabulary.test.ts scripts/testing/file-size-ratchet.test.ts scripts/ci-workflow.test.ts server/bot-box/env.test.ts server/mcp-remote-proxy.test.ts src/components/SidebarSectionHeader.test.ts
 
       - name: Install native ELF packaging tools
         run: |
