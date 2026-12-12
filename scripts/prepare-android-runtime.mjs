@@ -13,7 +13,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ANDROID_MAIN = join(ROOT, "android", "app", "src", "main");
 const ASSETS_RUNTIME = join(ANDROID_MAIN, "assets", "omb-runtime");
 const JNILIBS = join(ANDROID_MAIN, "jniLibs");
-const TERMUX_BASE = "https://packages.termux.dev/apt/termux-main";
+const TERMUX_MIRRORS = [
+  "https://packages-cf.termux.dev/apt/termux-main",
+  "https://packages.termux.dev/apt/termux-main",
+  "https://grimler.se/termux/termux-main",
+];
 const TERMUX_PACKAGES = [
   "nodejs-lts",
   "libc++",
@@ -62,10 +66,19 @@ function parsePackagesIndex(text) {
   return map;
 }
 
-async function fetchBuffer(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Download failed (${res.status}): ${url}`);
-  return Buffer.from(await res.arrayBuffer());
+async function fetchBuffer(relPath) {
+  let lastError;
+  for (const base of TERMUX_MIRRORS) {
+    const url = `${base}/${relPath}`;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(45_000) });
+      if (!res.ok) throw new Error(`Download failed (${res.status}): ${url}`);
+      return Buffer.from(await res.arrayBuffer());
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError ?? new Error(`All Termux mirrors failed for ${relPath}`);
 }
 
 function copyDereferencedFile(src, dest) {
@@ -130,7 +143,7 @@ function findExtractedLibs(libDir) {
 }
 
 async function stageTermuxAbi({ abi, termuxArch, resvgPkg, resvgFile }, workDir) {
-  const indexGz = await fetchBuffer(`${TERMUX_BASE}/dists/stable/main/binary-${termuxArch}/Packages.gz`);
+  const indexGz = await fetchBuffer(`dists/stable/main/binary-${termuxArch}/Packages.gz`);
   const index = parsePackagesIndex(gunzipSync(indexGz).toString("utf8"));
   const extractDir = join(workDir, `extract-${abi}`);
   mkdirSync(extractDir, { recursive: true });
@@ -138,7 +151,7 @@ async function stageTermuxAbi({ abi, termuxArch, resvgPkg, resvgFile }, workDir)
   for (const pkgName of TERMUX_PACKAGES) {
     const info = index.get(pkgName);
     if (!info) throw new Error(`Missing Termux package ${pkgName} for ${termuxArch}`);
-    const debBytes = await fetchBuffer(`${TERMUX_BASE}/${info.filename}`);
+    const debBytes = await fetchBuffer(info.filename);
     if (info.sha256) {
       const actual = createHash("sha256").update(debBytes).digest("hex");
       if (actual !== info.sha256) throw new Error(`SHA-256 mismatch for ${pkgName} (${termuxArch})`);
