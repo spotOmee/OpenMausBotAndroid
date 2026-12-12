@@ -33,8 +33,7 @@ export function AndroidLocalControl() {
   const ready = Boolean(capabilities.localComputer.available || status?.localControlReady);
   const bridge = window.ogb?.androidHost;
 
-  const trigger = async (action: (() => Promise<unknown>) | undefined) => {
-    if (!action) return;
+  const trigger = async (action: () => Promise<unknown> | undefined) => {
     setBusy(true);
     try {
       await action();

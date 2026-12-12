@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { touchContextMenuProps } from "@/lib/touch-gestures";
+import { touchContextMenuProps, type TouchContextEvent } from "@/lib/touch-gestures";
 import { computerName, type RailPlace } from "@/lib/places";
 import { PlaceMark } from "./PlaceMark";
 
@@ -26,7 +26,7 @@ export function PlaceTabs({ places, pending, label, width, acts, divides, tabLab
   tabLabel: (place: RailPlace) => string;
   tabTitle: (place: RailPlace) => string;
   onOpen: (place: RailPlace) => void;
-  onMenu: (place: RailPlace) => (event: ReactMouseEvent<HTMLElement>) => void;
+  onMenu: (place: RailPlace) => (event: TouchContextEvent) => void;
   end?: ReactNode;
   style?: CSSProperties;
 }) {

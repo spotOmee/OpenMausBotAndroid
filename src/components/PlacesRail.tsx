@@ -17,7 +17,7 @@ import type { CloudSwatch } from "../../electron/cloud-list.mjs";
 import type { PlaceColorOutcome } from "../../electron/place-look.mjs";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
-import { touchContextMenuProps } from "@/lib/touch-gestures";
+import { touchContextMenuProps, type TouchContextEvent } from "@/lib/touch-gestures";
 import { activeLocale, t } from "@/lib/i18n";
 import { localizedRelativeTime } from "@/lib/relative-time";
 import { REACH_SHORT } from "@/lib/place-reach";
@@ -127,7 +127,7 @@ function KindBadge({ place }: { place: RailPlace }) {
 type MenuAt = { place: RailPlace; from: HTMLElement };
 /** The right-click (or the keyboard's menu key) on a place with a colour to show, or one to remove from the list, opens its
  * menu; elsewhere, nothing. */
-const menuOpener = (place: RailPlace, onMenu: (at: MenuAt) => void) => (event: ReactMouseEvent<HTMLElement>) => {
+const menuOpener = (place: RailPlace, onMenu: (at: MenuAt) => void) => (event: TouchContextEvent) => {
   event.preventDefault();
   if (place.paint || place.removable || place.together !== undefined) onMenu({ place, from: event.currentTarget });
 };

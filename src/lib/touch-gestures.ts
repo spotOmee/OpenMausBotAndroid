@@ -11,6 +11,22 @@ export interface LongPressPoint {
   currentTarget: HTMLElement;
 }
 
+export interface TouchContextEvent {
+  clientX: number;
+  clientY: number;
+  currentTarget: HTMLElement;
+  preventDefault: () => void;
+  stopPropagation: () => void;
+}
+
+export interface TouchContextMenuHandlers {
+  onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
+  onTouchStart?: (event: ReactTouchEvent<HTMLElement>) => void;
+  onTouchMove?: (event: ReactTouchEvent<HTMLElement>) => void;
+  onTouchEnd?: (event: ReactTouchEvent<HTMLElement>) => void;
+  onTouchCancel?: () => void;
+}
+
 export function isCoarsePointer(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   return window.matchMedia("(pointer: coarse)").matches || window.matchMedia("(hover: none)").matches;
@@ -87,9 +103,9 @@ export function longPressHandlers(
  * open consistently via mouse right-click or touchscreen hold.
  */
 export function touchContextMenuProps(
-  onOpen: ((event: { clientX: number; clientY: number; currentTarget: HTMLElement; preventDefault: () => void; stopPropagation: () => void }) => void) | undefined,
+  onOpen: ((event: TouchContextEvent) => void) | undefined,
   options: LongPressOptions = {},
-) {
+): TouchContextMenuHandlers {
   if (!onOpen) return {};
   const touch = longPressHandlers(
     ({ clientX, clientY, currentTarget }) => {
