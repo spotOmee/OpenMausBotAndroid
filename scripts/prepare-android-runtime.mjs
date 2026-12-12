@@ -3,9 +3,9 @@
 // android/app/src/main/jniLibs/<abi>/ and android/app/src/main/assets/omb-runtime/.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
@@ -66,6 +66,18 @@ async function fetchBuffer(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Download failed (${res.status}): ${url}`);
   return Buffer.from(await res.arrayBuffer());
+}
+
+function copyDereferencedFile(src, dest) {
+  let current = src;
+  const seen = new Set();
+  while (lstatSync(current).isSymbolicLink()) {
+    if (seen.has(current)) throw new Error(`Symlink loop: ${src}`);
+    seen.add(current);
+    const target = readlinkSync(current);
+    current = isAbsolute(target) ? target : resolve(dirname(current), target);
+  }
+  copyFileSync(current, dest);
 }
 
 function readNeeded(elfPath) {
@@ -155,7 +167,7 @@ async function stageTermuxAbi({ abi, termuxArch, resvgPkg, resvgFile }, workDir)
     const src = availableLibs.get(dep);
     if (!src) throw new Error(`Missing Termux shared library ${dep} for ${abi}`);
     const dest = join(abiOut, visitedLibs.get(dep));
-    cpSync(src, dest, { dereference: true });
+    copyDereferencedFile(src, dest);
     for (const childDep of readNeeded(dest)) {
       if (!SYSTEM_LIBS.has(childDep) && !visitedLibs.has(childDep)) {
         visitedLibs.set(childDep, safeLibName(childDep));
@@ -183,16 +195,16 @@ async function stageTermuxAbi({ abi, termuxArch, resvgPkg, resvgFile }, workDir)
   }
 
   const nodeOut = join(abiOut, "libomb_node.so");
-  cpSync(nodeSrc, nodeOut, { dereference: true });
+  copyDereferencedFile(nodeSrc, nodeOut);
   patchBinary(nodeOut);
 
   const prootOut = join(abiOut, "libomb_proot.so");
-  cpSync(prootSrc, prootOut, { dereference: true });
+  copyDereferencedFile(prootSrc, prootOut);
   patchBinary(prootOut);
 
   if (existsSync(loaderSrc)) {
     const loaderOut = join(abiOut, "libomb_proot_loader.so");
-    cpSync(loaderSrc, loaderOut, { dereference: true });
+    copyDereferencedFile(loaderSrc, loaderOut);
   }
 
   if (resvgPkg && resvgFile) {
