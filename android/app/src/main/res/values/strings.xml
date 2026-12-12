@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenMausBot</string>
+    <string name="accessibility_service_label">OpenMausBot Touchscreen Control</string>
+    <string name="accessibility_service_description">Allows OpenMausBot bots you authorize to inspect screen controls, tap, swipe, scroll, and enter text on your Android touchscreen.</string>
+</resources>

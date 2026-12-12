@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="omb-home" path="home/" />
+    <cache-path name="shared-transcripts" path="shared-transcripts/" />
+    <cache-path name="file-previews" path="file-previews/" />
+</paths>
