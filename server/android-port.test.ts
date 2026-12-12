@@ -66,7 +66,8 @@ describe("Android server port", () => {
 
   it("handles MCP JSON-RPC tool listing and calls for Android CUA", async () => {
     const listResp = await handleAndroidMcpRequest({ id: 1, method: "tools/list" });
-    expect((listResp?.result as { tools: unknown[] }).tools).toHaveLength(ANDROID_CUA_TOOLS.length);
+    expect(listResp).toBeTruthy();
+    expect((listResp!.result as { tools: unknown[] }).tools).toHaveLength(ANDROID_CUA_TOOLS.length);
 
     const shotResp = await callAndroidCuaTool("screenshot", {}, async () => ({
       imageBase64: "iVBORw0KGgo=",

@@ -30,7 +30,7 @@ export function initAndroidBootstrap(env: NodeJS.ProcessEnv = process.env, platf
   } else if (!existsSync("/etc/resolv.conf")) {
     try {
       const current = dns.getServers();
-      if (current.length === 0 || current.every((server) => server === "127.0.0.1" || server === "::1")) {
+      if (current.every((server) => server === "127.0.0.1" || server === "::1")) {
         dns.setServers(["8.8.8.8", "1.1.1.1"]);
       }
     } catch {

@@ -35,7 +35,7 @@ export function createAndroidParentPort(env: NodeJS.ProcessEnv = process.env): P
       } catch {
         return;
       }
-      for (const listener of [...listeners]) {
+      for (const listener of Array.from(listeners)) {
         try {
           listener({ data: parsed });
         } catch (error) {

@@ -3,9 +3,9 @@
 // android/app/src/main/jniLibs/<abi>/ and android/app/src/main/assets/omb-runtime/.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
@@ -178,7 +178,7 @@ async function stageTermuxAbi({ abi, termuxArch, resvgPkg, resvgFile }, workDir)
     run("patchelf", args);
   };
 
-  for (const [origName, newName] of visitedLibs.entries()) {
+  for (const newName of visitedLibs.values()) {
     patchBinary(join(abiOut, newName), newName);
   }
 
