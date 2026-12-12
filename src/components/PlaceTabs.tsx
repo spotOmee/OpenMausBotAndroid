@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { touchContextMenuProps } from "@/lib/touch-gestures";
 import { computerName, type RailPlace } from "@/lib/places";
 import { PlaceMark } from "./PlaceMark";
 
@@ -47,7 +48,7 @@ export function PlaceTabs({ places, pending, label, width, acts, divides, tabLab
           divides(at) && <span key={`${place.id}:divider`} role="separator" data-rail-divider className="mx-0.5 h-4 w-px shrink-0 bg-hairline" />,
           <button key={place.id} type="button" data-place-tab={place.id} aria-label={tabLabel(place)} title={tabTitle(place)}
             aria-current={place.active ? "page" : undefined} aria-disabled={able ? undefined : true} aria-busy={busy || undefined}
-            onClick={() => { if (able) onOpen(place); }} onContextMenu={onMenu(place)}
+            onClick={() => { if (able) onOpen(place); }} {...touchContextMenuProps(onMenu(place))}
             className={cn(TAB, folded ? "w-7 justify-center" : "max-w-44 ps-1.5 pe-3", on ? "bg-ink/[0.08] font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink",
               !able && "cursor-default opacity-75")}>
             <span className="relative grid shrink-0 place-items-center">

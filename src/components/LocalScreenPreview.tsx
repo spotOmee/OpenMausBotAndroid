@@ -28,6 +28,8 @@ export function LocalScreenPreview() {
   const { capabilities, ready } = useDesktopCapabilities();
   const preview = capabilities.screenPreview;
   const isLinux = capabilities.host.platform === "linux";
+  const isAndroid = capabilities.host.platform === "android";
+  const [androidFrameUrl, setAndroidFrameUrl] = useState<string | null>(null);
   const [phase, setPhase] = useState<PreviewPhase>("idle");
   const [message, setMessage] = useState(phaseCopy.idle);
   const [sourceLabel, setSourceLabel] = useState("");
@@ -40,10 +42,29 @@ export function LocalScreenPreview() {
     const stream = streamRef.current;
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+    setAndroidFrameUrl(null);
     stopScreenPreview(stream);
     setPhase(nextPhase);
     setMessage(nextMessage);
   }, []);
+
+  useEffect(() => {
+    if (!isAndroid || phase !== "streaming") return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const frame = await window.ogb?.androidHost?.capturePreviewFrame();
+        if (!cancelled && frame?.dataUrl) setAndroidFrameUrl(frame.dataUrl);
+      } catch {
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 700);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isAndroid, phase]);
 
   useEffect(
     () => () => {
@@ -56,6 +77,24 @@ export function LocalScreenPreview() {
   );
 
   const start = async () => {
+    if (isAndroid && window.ogb?.androidHost) {
+      releaseStream("requesting", "computer.screen.waiting");
+      const currentRequest = requestId.current;
+      try {
+        const granted = await window.ogb.androidHost.requestScreenCapture();
+        if (currentRequest !== requestId.current) return;
+        if (!granted) {
+          releaseStream("cancelled", phaseCopy.cancelled);
+          return;
+        }
+        setSourceLabel("Android Screen");
+        setPhase("streaming");
+        setMessage("computer.screen.active");
+      } catch {
+        if (currentRequest === requestId.current) releaseStream("error", phaseCopy.error);
+      }
+      return;
+    }
     if (
       !preview.available ||
       !window.ogb?.beginScreenPreviewIntent ||
@@ -114,7 +153,7 @@ export function LocalScreenPreview() {
     setMessage("computer.screen.active");
   };
 
-  if (!isLinux) return null;
+  if (!isLinux && !isAndroid) return null;
   const screenLabel = sourceLabel || t("computer.screen.selected");
   const retry =
     phase === "cancelled" || phase === "ended" || phase === "unavailable" || phase === "error";
@@ -142,8 +181,11 @@ export function LocalScreenPreview() {
           muted
           playsInline
           aria-label={t("computer.screen.videoAria")}
-          className={phase === "streaming" ? "h-full w-full object-contain" : "hidden"}
+          className={phase === "streaming" && !isAndroid ? "h-full w-full object-contain" : "hidden"}
         />
+        {phase === "streaming" && isAndroid && androidFrameUrl && (
+          <img src={androidFrameUrl} alt={t("computer.screen.videoAria")} className="h-full w-full object-contain" />
+        )}
         {phase !== "streaming" && (
           <div className="flex flex-col items-center gap-2 px-6 text-center text-ink-secondary">
             {phase === "requesting" ? (

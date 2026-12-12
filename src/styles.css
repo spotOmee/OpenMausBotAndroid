@@ -4192,3 +4192,30 @@ button:disabled.bg-danger {
 [data-composer-actions] > [data-composer-end="mic"] { order: var(--composer-order-mic, 0); }
 [data-composer-actions] > [data-call-root] { order: var(--composer-order-call, 0); }
 [data-composer-actions] > :is([data-composer-send], [data-composer-follow-up]) { order: var(--composer-order-send, 0); }
+
+/* Android and coarse-pointer touchscreen ergonomics */
+html, body {
+  overscroll-behavior: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .table-action {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  [data-sidebar-thread-row],
+  [data-sidebar-group-row],
+  [data-rail-place],
+  [data-place-tab] {
+    touch-action: manipulation;
+  }
+  [data-finder-canvas],
+  [data-chat-scroll] {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+.android-safe-bottom {
+  padding-bottom: max(0px, env(safe-area-inset-bottom));
+}

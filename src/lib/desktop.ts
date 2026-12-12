@@ -34,21 +34,26 @@ export function initialDesktopCapabilities(): DesktopCapabilities {
   if (!platform) return browserCapabilities;
   const isMac = platform === "darwin";
   const isWindows = platform === "win32";
+  const isAndroid = platform === "android";
   const fishListening = platform === "linux";
   const dictation: DesktopCapabilities["dictation"] = {
-    available: isMac || isWindows || fishListening,
-    engine: isMac ? "apple-speech" : isWindows ? "windows-speech" : fishListening ? "fish-audio" : "none",
-    onDevice: isMac || isWindows,
+    available: isMac || isWindows || isAndroid || fishListening,
+    engine: isMac ? "apple-speech" : isWindows ? "windows-speech" : isAndroid ? "android-speech" : fishListening ? "fish-audio" : "none",
+    onDevice: isMac || isWindows || isAndroid,
   };
   if (!dictation.available) dictation.reasonCode = "unsupported-platform";
   return {
     ...browserCapabilities,
     host: {
       ...browserCapabilities.host,
-      platform: platform === "darwin" || platform === "linux" || platform === "win32" ? platform : "other",
-      label: platform === "darwin" ? "macOS" : platform === "linux" ? "Linux" : platform === "win32" ? "Windows" : "Desktop",
+      platform: platform === "darwin" || platform === "linux" || platform === "win32" || platform === "android" ? platform : "other",
+      label: platform === "darwin" ? "macOS" : platform === "linux" ? "Linux" : platform === "win32" ? "Windows" : platform === "android" ? "Android" : "Desktop",
     },
     windowChrome: isMac ? "mac-inset" : platform === "win32" ? "win-caption" : "native",
+    ...(isAndroid ? {
+      screenPreview: { available: true, interaction: "media-projection" as const },
+      localComputer: { available: false, support: "supported" as const, enabled: false, status: "unavailable" as const },
+    } : {}),
     dictation,
   };
 }

@@ -2,6 +2,7 @@ import { ChevronRight, Folder, FolderOpen, GripVertical, LayoutTemplate, MoreHor
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 
 import { cn } from "@/lib/cn";
+import { touchContextMenuProps } from "@/lib/touch-gestures";
 import { t } from "@/lib/i18n";
 import {
   sidebarAttentionLabel,
@@ -99,7 +100,7 @@ export function SidebarSectionHeader({
         data-sidebar-section-line=""
         data-section-drop={dropInto ? "" : undefined}
         tabIndex={onContextMenu ? -1 : undefined}
-        onContextMenu={naming ? undefined : onContextMenu}
+        {...(naming || !onContextMenu ? {} : touchContextMenuProps((event) => onContextMenu(event as unknown as MouseEvent<HTMLDivElement>)))}
         draggable={reorderable || undefined}
         onDragStart={reorderable ? onDragStart : undefined}
         onDragEnd={reorderable ? onDragEnd : undefined}
@@ -155,7 +156,7 @@ export function SidebarSectionHeader({
 
   const mark = department && <Mark size={markSize} aria-hidden="true" data-section-mark-icon="" className={cn("shrink-0", markTone)} />;
   return (
-    <div className={cn("flex items-center gap-1 rounded-md px-2 pb-1", dropMark)} data-section={name} data-section-drop={dropInto ? "" : undefined} tabIndex={onContextMenu ? -1 : undefined} onContextMenu={naming ? undefined : onContextMenu}>
+    <div className={cn("flex items-center gap-1 rounded-md px-2 pb-1", dropMark)} data-section={name} data-section-drop={dropInto ? "" : undefined} tabIndex={onContextMenu ? -1 : undefined} {...(naming || !onContextMenu ? {} : touchContextMenuProps((event) => onContextMenu(event as unknown as MouseEvent<HTMLDivElement>)))}>
       {naming ? <>{mark}<SectionNameField {...naming} /></> : onToggle ? (
         <button
           type="button"

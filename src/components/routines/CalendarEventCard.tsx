@@ -81,6 +81,7 @@ export const CalendarEventCard = memo(function CalendarEventCard({
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     const startY = event.clientY;
     const startDuration = previewDuration;
     let next = startDuration;
@@ -160,7 +161,7 @@ export const CalendarEventCard = memo(function CalendarEventCard({
       ) : (
         <div className="flex h-full min-w-0 items-center truncate text-[10px] font-semibold leading-none">{name}</div>
       )}
-      {isCall && <div onPointerDown={beginResize} className="absolute inset-x-1 bottom-0 h-1.5 cursor-ns-resize rounded-full opacity-0 transition group-hover:opacity-100" aria-label={t("routines.event.resize")}><div className="mx-auto mt-0.5 h-0.5 w-5 rounded-full bg-current opacity-50" /></div>}
+      {isCall && <div onPointerDown={beginResize} className="absolute inset-x-1 bottom-0 h-1.5 cursor-ns-resize rounded-full opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 touch:h-3 touch:opacity-80 touch-none" aria-label={t("routines.event.resize")}><div className="mx-auto mt-0.5 h-0.5 w-5 rounded-full bg-current opacity-50" /></div>}
     </button>
   );
 });

@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, Cloud, FileCode2, File
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 
 import { cn } from "@/lib/cn";
+import { isCoarsePointer, touchContextMenuProps } from "@/lib/touch-gestures";
 import { t } from "@/lib/i18n";
 import type { Bot } from "@/state/store";
 import type { WorkspaceSkillItem } from "../../../shared/workspace-skills";
@@ -350,10 +351,10 @@ export function FinderCanvas(props: CanvasProps) {
                 draggable={folder.kind === "bot"}
                 data-finder-tile={folder.id}
                 onDragStart={(e) => startDragFolder(folder, e)}
-                onClick={(e) => { e.stopPropagation(); onSelect(folder.id, false, false); }}
+                onClick={(e) => { e.stopPropagation(); onSelect(folder.id, false, false); if (isCoarsePointer()) onOpenFolder(folder.location); }}
                 onDoubleClick={() => onOpenFolder(folder.location)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onOpenFolder(folder.location); } }}
-                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenuFolder(folder, e); }}
+                {...touchContextMenuProps((e) => { e.preventDefault(); e.stopPropagation(); onContextMenuFolder(folder, e as unknown as MouseEvent<HTMLElement>); })}
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setHoverFolderId(folder.id); }}
                 onDragLeave={() => setHoverFolderId((cur) => (cur === folder.id ? null : cur))}
                 onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setHoverFolderId(null); onDropOnFolder(folder.location, e); }}
@@ -390,10 +391,10 @@ export function FinderCanvas(props: CanvasProps) {
                 tabIndex={0}
                 draggable
                 onDragStart={(e) => startDragSkill(skill, e)}
-                onClick={(e) => { e.stopPropagation(); onSelect(skill.id, e.metaKey || e.ctrlKey, e.shiftKey); }}
+                onClick={(e) => { e.stopPropagation(); onSelect(skill.id, e.metaKey || e.ctrlKey, e.shiftKey); if (isCoarsePointer() && !e.metaKey && !e.ctrlKey && !e.shiftKey) onOpenSkill(skill); }}
                 onDoubleClick={() => onOpenSkill(skill)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onOpenSkill(skill); } }}
-                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenuSkill(skill, e); }}
+                {...touchContextMenuProps((e) => { e.preventDefault(); e.stopPropagation(); onContextMenuSkill(skill, e as unknown as MouseEvent<HTMLElement>); })}
                 className={cn(
                   "flex cursor-default select-none flex-col items-center gap-1 rounded-[8px] px-2 py-2.5 text-center transition-colors motion-reduce:transition-none",
                   !selected && "hover:bg-ink/[0.04]",

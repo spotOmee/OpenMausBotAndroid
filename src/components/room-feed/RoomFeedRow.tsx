@@ -3,6 +3,7 @@ import { MoreHorizontal, Pin } from "lucide-react";
 import type { RoomThreadLine, RoomThreadSpeaker } from "../../../shared/room-threads";
 import { splitTranscriptCitations, withoutCutCitationMarker } from "@/lib/citations";
 import { cn } from "@/lib/cn";
+import { touchContextMenuProps } from "@/lib/touch-gestures";
 import { splitTranscriptAttachments } from "@/lib/composer-attachments";
 import { opensRowMenuFromKey } from "@/lib/bulk-select";
 import { plainPreviewText } from "@/lib/plain-preview";
@@ -157,7 +158,7 @@ export const RoomFeedRow = memo(function RoomFeedRow({ row, groupId, bots, you, 
     <li data-feed-thread={row.threadId} className={cn("group relative flex gap-3 rounded-xl px-3 py-2.5 transition-colors duration-[120ms] motion-reduce:transition-none",
       open || menu ? "bg-raised" : "hover:bg-ink/[0.06] active:bg-ink/[0.08]")}>
       {!renaming && <button type="button" aria-label={label} aria-current={open ? "true" : undefined} onClick={() => onOpen(row.threadId)}
-        onContextMenu={titled === undefined ? undefined : (event) => { event.preventDefault(); openMenuAt(event.clientX, event.clientY); }}
+        {...touchContextMenuProps(titled === undefined ? undefined : (event) => { event.preventDefault(); openMenuAt(event.clientX, event.clientY); })}
         onKeyDown={titled === undefined ? undefined : (event) => {
           if (!opensRowMenuFromKey(event.key, event.shiftKey, false)) return;
           event.preventDefault();

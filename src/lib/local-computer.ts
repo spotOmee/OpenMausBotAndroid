@@ -28,7 +28,7 @@ export function localComputerSelectable({
   if (capabilities.localComputer.available) return true;
   if (pageOnRemoteServer(capabilities)) return false;
   if (capabilities.localComputer.reasonCode === "macos-version-unsupported") return false;
-  return capabilities.host.platform === "darwin" || capabilities.host.platform === "win32";
+  return capabilities.host.platform === "darwin" || capabilities.host.platform === "win32" || capabilities.host.platform === "android";
 }
 
 /** Why a bot can't use this computer, in words for the person: what to do, never the parts underneath. */
@@ -55,6 +55,7 @@ export function localComputerDisabledReason({
   }
   if (capabilities.host.label === "Browser") return t("computer.problem.localNeedsApp");
   if (capabilities.host.platform === "win32") return t("computer.problem.localWindows");
+  if (capabilities.host.platform === "android") return t("computer.problem.localAndroid");
   if (capabilities.localComputer.reasonCode === "macos-version-unsupported") return t("computer.problem.localMacTooOld");
   return t("computer.problem.localMac");
 }

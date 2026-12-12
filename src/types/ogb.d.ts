@@ -33,7 +33,7 @@ const __APP_VERSION__: string;
 
   type DesktopCapabilities = {
     host: {
-      platform: "darwin" | "linux" | "win32" | "other";
+      platform: "darwin" | "linux" | "win32" | "android" | "other";
       /** The user's home folder, for showing paths as ~/… */
       homeDir?: string;
       label: string;
@@ -46,12 +46,12 @@ const __APP_VERSION__: string;
     windowFrame?: boolean;
     screenPreview: {
       available: boolean;
-      interaction: "direct" | "portal-picker" | "none";
+      interaction: "direct" | "portal-picker" | "media-projection" | "none";
       reasonCode?: string;
     };
     dictation: {
       available: boolean;
-      engine: "apple-speech" | "windows-speech" | "fish-audio" | "none";
+      engine: "apple-speech" | "windows-speech" | "android-speech" | "fish-audio" | "none";
       onDevice: boolean;
       reasonCode?: string;
     };
@@ -146,7 +146,7 @@ const __APP_VERSION__: string;
     /** The Point and ask input's own bridge (electron/point-preload.cjs). */
     pointCard?: import("../../shared/point-and-ask").PointCardBridge;
     ogb?: {
-      platform: NodeJS.Platform;
+      platform: NodeJS.Platform | "android";
       /** Point and ask's captures made while this app's own window is in front (absent on a remote page). */
       pointCaptures?: import("../../shared/point-and-ask").PointCapturesBridge;
       softwareRendering?: boolean;
@@ -626,6 +626,15 @@ const __APP_VERSION__: string;
        * learns only what was done; the app asks in its own dialog before it restarts. Absent in older desktop builds. */
       appUpdate?: {
         request(): Promise<AppUpdateAnswer>;
+      };
+      androidHost?: {
+        status(): Promise<import("../../shared/android-capabilities").AndroidHostStatus>;
+        openAccessibilitySettings(): Promise<void>;
+        openOverlaySettings(): Promise<void>;
+        openBatterySettings(): Promise<void>;
+        requestScreenCapture(): Promise<boolean>;
+        capturePreviewFrame(): Promise<{ dataUrl: string; width: number; height: number } | null>;
+        startPointOverlay(): Promise<void>;
       };
     };
   }

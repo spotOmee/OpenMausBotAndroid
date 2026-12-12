@@ -14,7 +14,7 @@ import { openRoomRow } from "@/lib/last-room-thread";
 import { BotAvatar } from "./Avatar"; import { useMotionBeat } from "./mascot-beat";
 import { BotEngineMark, BotModelBadge, botTooltip } from "./BotModelBadge"; import { SidebarBotRole } from "./BotRole";
 import { stateForBot } from "@/lib/mascot";
-import { cn } from "@/lib/cn";
+import { cn } from "@/lib/cn"; import { touchContextMenuProps } from "@/lib/touch-gestures";
 import { searchMatchesThreads, useSearchDisclosure } from "@/lib/search-disclosure";
 import { useHeldMenuMotion, useMenuMotion } from "./MenuMotion";
 import { lastNonReceipt } from "@/lib/receipts";
@@ -172,10 +172,7 @@ export const GroupListItem = memo(function GroupListItem({ group, viewerEmail, d
       data-sidebar-group-row={group.id}
       aria-current={selected && !expanded ? "page" : undefined}
       onClick={() => (onOpen ? onOpen(false) : openRoomRow(dispatch, group, store.state(), viewerEmail))}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        if (!onOpen) onMenu({ groupId: group.id, x: e.clientX, y: e.clientY });
-      }}
+      {...touchContextMenuProps((e) => { e.preventDefault(); if (!onOpen) onMenu({ groupId: group.id, x: e.clientX, y: e.clientY }); })}
       // The ContextMenu key's native event carries no useful coordinates.
       onKeyDown={(e) => {
         if (onOpen || (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10"))) return;
@@ -551,7 +548,7 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
         const working = projectTasks.some((task) => task.busy);
         return <div key={project.id} data-sidebar-project={project.id}>
           <div data-sidebar-folder-row={project.id} draggable={!reordering}
-            onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setFolderMenu({ projectId: project.id, left: event.clientX, top: event.clientY }); }}
+            {...touchContextMenuProps((event) => { event.preventDefault(); event.stopPropagation(); setFolderMenu({ projectId: project.id, left: event.clientX, top: event.clientY }); })}
             onDragStart={(event) => {
               event.stopPropagation();
               event.dataTransfer.effectAllowed = "move";
@@ -861,7 +858,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
             openBotRow(dispatch, bot, showThreads, selected);
           }
         }}
-        onContextMenu={onContextMenu}
+        {...touchContextMenuProps(onContextMenu as unknown as (event: { clientX: number; clientY: number; currentTarget: HTMLElement; preventDefault: () => void; stopPropagation: () => void }) => void)}
         className={rowClass}
       >
         {body}

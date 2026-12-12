@@ -17,6 +17,7 @@ import type { CloudSwatch } from "../../electron/cloud-list.mjs";
 import type { PlaceColorOutcome } from "../../electron/place-look.mjs";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
+import { touchContextMenuProps } from "@/lib/touch-gestures";
 import { activeLocale, t } from "@/lib/i18n";
 import { localizedRelativeTime } from "@/lib/relative-time";
 import { REACH_SHORT } from "@/lib/place-reach";
@@ -148,7 +149,7 @@ const viewPoints = () => window.innerHeight / (Number(document.documentElement.s
 function PlaceTile({ place, canPair, pending, onOpen, onMenu }: { place: RailPlace; canPair: boolean; pending: boolean; onOpen: (place: RailPlace) => void; onMenu: (at: MenuAt) => void }) {
   const label = placeLabel(place), acts = placeActs(place, canPair);
   return <button type="button" aria-label={tileLabel(place)} title={label} aria-current={place.active ? "page" : undefined} aria-disabled={acts ? undefined : true} aria-busy={pending || undefined}
-    data-rail-place={place.id} data-rail-kind={place.kind} data-rail-pending={pending ? "" : undefined} onClick={() => { if (acts) onOpen(place); }} onContextMenu={menuOpener(place, onMenu)}
+    data-rail-place={place.id} data-rail-kind={place.kind} data-rail-pending={pending ? "" : undefined} onClick={() => { if (acts) onOpen(place); }} {...touchContextMenuProps(menuOpener(place, onMenu))}
     className={cn("group/tile relative shrink-0 rounded-[8px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
       !acts && cn("cursor-default", !place.offline && "opacity-75"))}>
     <span aria-hidden="true" data-rail-pill={place.active ? "page" : acts ? "hover" : undefined}
@@ -385,7 +386,7 @@ function MorePlaces({ places, canPair, below = false, onOpen, onMenu, onClose }:
         {startsGroup(found, at) && <div data-rail-group className="mt-1 truncate border-t border-hairline/50 px-2 pt-1.5 text-[12px] text-ink-tertiary">{place.kind === "account" ? "" : place.email ?? ""}</div>}
         <button type="button" disabled={!placeActs(place, canPair)} aria-current={place.active ? "page" : undefined} onClick={() => { onOpen(place); onClose(); }}
           aria-label={cloudTile(place) ? t("rail.cloudLabel", { label: rowText(place) }) : undefined}
-          onContextMenu={menuOpener(place, (menu) => { onClose(); onMenu(menu); })} className={cn(MENU_ROW, "h-9")}>
+          {...touchContextMenuProps(menuOpener(place, (menu) => { onClose(); onMenu(menu); }))} className={cn(MENU_ROW, "h-9")}>
           <span className="relative shrink-0"><PlaceMark place={place} size={22} /><KindBadge place={place} /></span>
           <span className="min-w-0 flex-1 truncate">{rowText(place)}</span>
         </button>

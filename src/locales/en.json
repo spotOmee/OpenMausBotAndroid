@@ -14091,5 +14091,18 @@
   "routines.model.control": "Routine model",
   "routines.model.permissions": "New conversations for this routine use this model, which must support the bot’s existing permissions. Continuing a conversation keeps its model.",
   "routines.model.follows": "New conversations follow the bot’s default, including future changes. Continuing a conversation keeps its model.",
-  "routines.model.cloudUnavailable": "This model is not available on the selected cloud desktop. Choose another model or run on this computer."
+  "routines.model.cloudUnavailable": "This model is not available on the selected cloud desktop. Choose another model or run on this computer.",
+  "computer.problem.localAndroid": "Turn on Accessibility device control in Android settings so bots can use this device.",
+  "computer.android.title": "This Android device",
+  "computer.android.subtitle": "Let bots inspect screens, tap, type, and run local tools with your approval.",
+  "computer.android.ready": "Ready",
+  "computer.android.setupNeeded": "Setup needed",
+  "computer.android.accessibility": "Accessibility device control",
+  "computer.android.screenCapture": "Screen preview and capture",
+  "computer.android.overlay": "Point and ask screen overlay",
+  "computer.android.keepAlive": "Background keep-awake battery access",
+  "computer.android.enabled": "Enabled",
+  "computer.android.enable": "Enable",
+  "computer.android.grant": "Grant",
+  "computer.android.configure": "Configure"
 }

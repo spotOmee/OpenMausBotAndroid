@@ -6,6 +6,7 @@ import { liveActivityLabel, sidebarMessage } from "@/lib/live-activity";
 import { BotAvatar } from "./Avatar"; import { useMotionBeat } from "./mascot-beat";
 import { stateForBot } from "@/lib/mascot";
 import { cn } from "@/lib/cn";
+import { touchContextMenuProps } from "@/lib/touch-gestures";
 import { searchMatchesThreads } from "@/lib/search-disclosure";
 import { lastNonReceipt } from "@/lib/receipts";
 import { t } from "@/lib/i18n";
@@ -200,10 +201,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
         title={bot.name}
         onClick={() => openBotRow(dispatch, bot, showThreads, selected)}
         {...pinnedCircleDragHandlers(bot.id, { drag, dragging, prevId, nextId })}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          onMenu({ botId: bot.id, x: event.clientX, y: event.clientY });
-        }}
+        {...touchContextMenuProps((event) => { event.preventDefault(); onMenu({ botId: bot.id, x: event.clientX, y: event.clientY }); })}
         className={cn(
           "flex w-full min-w-0 cursor-pointer flex-col items-center gap-1 rounded-lg px-1 py-1 text-center outline-none focus-visible:ring-1 focus-visible:ring-accent/60",
           selected && !listShown ? rowSelectedSurface : "hover:bg-ink/[0.06]",

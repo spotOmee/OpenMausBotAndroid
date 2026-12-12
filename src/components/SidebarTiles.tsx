@@ -2,6 +2,7 @@ import { Crown, Loader2, Phone } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 
 import { cn } from "@/lib/cn";
+import { touchContextMenuProps } from "@/lib/touch-gestures";
 import { t } from "@/lib/i18n";
 import { useLiveMedia } from "@/lib/live-call-media";
 import { insertPinnedCircle, PINNED_CIRCLE_DRAG_TYPE, pinnedCircleDropPlace, type PinnedCircleDrop } from "@/lib/pinned-circle-order";
@@ -77,7 +78,7 @@ export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, dr
       {...reorder}
       onClick={(event: MouseEvent) => { if (!renaming && !(event.target instanceof HTMLInputElement)) open(); }}
       onKeyDown={onKeyDown}
-      onContextMenu={(event) => openBotContextMenu(onMenu, bot.id, event)}
+      {...touchContextMenuProps((event) => openBotContextMenu(onMenu, bot.id, event as unknown as MouseEvent))}
       className={cn(
         "flex h-[92px] w-[95px] shrink-0 cursor-pointer flex-col items-center rounded-xl bg-[var(--tile)] px-2 pb-1 pt-1.5 transition-colors duration-150", SIMPLE_ROW_FOCUS,
         selected ? "[--tile:var(--color-raised)]" : "[--tile:var(--color-panel)] hover:[--tile:color-mix(in_srgb,var(--color-ink)_6%,var(--color-panel))]",
