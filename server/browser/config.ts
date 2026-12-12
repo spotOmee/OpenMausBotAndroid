@@ -73,13 +73,18 @@ export interface BrowserEngineConfig {
   paneIdentity?: "native" | "cleaned";
 }
 
-export function browserEngineKind(cfg: { browserEngine?: BrowserEngineConfig }): BrowserEngineKind {
-  return cfg.browserEngine?.engine === "chrome" ? "chrome" : "agent-browser";
+export function browserEngineKind(cfg: { browserEngine?: BrowserEngineConfig }, platform: NodeJS.Platform = process.platform): BrowserEngineKind {
+  if (cfg.browserEngine?.engine === "chrome") return "chrome";
+  if (cfg.browserEngine?.engine === "agent-browser") return "agent-browser";
+  return platform === "android" ? "chrome" : "agent-browser";
 }
 
 /** The desktop pane needs the Chrome engine too: it is that engine's browser, shown natively. */
-export function browserPaneWanted(cfg: { browserEngine?: BrowserEngineConfig }): boolean {
-  return browserEngineKind(cfg) === "chrome" && cfg.browserEngine?.surface === "pane";
+export function browserPaneWanted(cfg: { browserEngine?: BrowserEngineConfig }, platform: NodeJS.Platform = process.platform): boolean {
+  if (browserEngineKind(cfg, platform) !== "chrome") return false;
+  if (cfg.browserEngine?.surface === "pane") return true;
+  if (cfg.browserEngine?.surface === "stream") return false;
+  return platform === "android";
 }
 
 /** The bots' browsers should run on a display a person sees: asked for in config, on the new engine, on a server. */

@@ -29,7 +29,7 @@ function canonical(path: string): string {
   let real = resolve(path);
   try { real = realpathSync(real); } catch {}
   // macOS and Windows file systems fold case by default.
-  return process.platform === "linux" ? real : real.toLowerCase();
+  return process.platform === "linux" || process.platform === "android" ? real : real.toLowerCase();
 }
 
 /** The account's own home whatever HOME says; null where the account has no entry (some containers). */

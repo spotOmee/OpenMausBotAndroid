@@ -8,6 +8,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -70,6 +71,12 @@ export function loadEnvironmentId(dataDir: string): string {
       linkSync(temporaryFile, file);
       return id;
     } catch (error) {
+      if (process.platform === "android" && (hasCode(error, "EPERM") || hasCode(error, "EACCES"))) {
+        const winner = readEnvironmentId(file);
+        if (winner) return winner;
+        renameSync(temporaryFile, file);
+        return id;
+      }
       if (!hasCode(error, "EEXIST")) throw error;
       const winner = readEnvironmentId(file);
       if (winner) return winner;

@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { promisify } from "node:util";
 
+import { androidSpeakWav, androidSystemVoices, isAndroidBridgeConfigured } from "../android-bridge.ts";
 import type { Audio, Voice } from "./elevenlabs.ts";
 
 const SAY = "/usr/bin/say";
 const execFileAsync = promisify(execFile);
 
-export function systemVoicesAvailable(platform: string = process.platform): boolean {
-  return platform === "darwin" || platform === "win32";
+export function systemVoicesAvailable(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+  return platform === "darwin" || platform === "win32" || (platform === "android" && isAndroidBridgeConfigured(env));
 }
 
 /** The Windows app reads with Windows' default voice when none is picked: SAPI falls back to it for any name. */
@@ -88,6 +89,7 @@ export function parseVoiceList(stdout: string): Voice[] {
 
 export async function listSystemVoices(run: Runner = defaultRun, platform: string = process.platform): Promise<Voice[]> {
   try {
+    if (platform === "android") return await androidSystemVoices();
     if (platform === "win32") {
       const { stdout } = await run(powerShell(), [...POWERSHELL_ARGS, "-EncodedCommand", encodedCommand(WINDOWS_LIST)], 15_000);
       return parseWindowsVoices(stdout);
@@ -103,6 +105,9 @@ export async function listSystemVoices(run: Runner = defaultRun, platform: strin
 export async function synthesizeSystem(text: string, voiceId: string | undefined, run: Runner = defaultRun, platform: string = process.platform): Promise<Audio> {
   const trimmed = text.trim();
   if (!trimmed) return { bytes: new Uint8Array(), mime: "audio/wav" };
+  if (platform === "android") {
+    return { bytes: await androidSpeakWav(trimmed, voiceId), mime: "audio/wav" };
+  }
   const dir = await mkdtemp(join(tmpdir(), "openmausbot-say-"));
   const out = join(dir, "utterance.wav");
   try {

@@ -11,7 +11,16 @@ import type { ChartRenderer, DataColumn, RunResult } from "./types.ts";
 /** Required at first use from the staged tree: a static import would make esbuild bundle its .node file, which it cannot. */
 let resvgModule: { Resvg: typeof ResvgClass } | null = null;
 function loadResvg(): typeof ResvgClass {
-  resvgModule ??= nativeRequire()("@resvg/resvg-js") as { Resvg: typeof ResvgClass };
+  if (!resvgModule) {
+    const androidPath = process.env.OMB_RESVG_NODE_PATH?.trim();
+    if (androidPath) {
+      const mod = { exports: {} as { Resvg: typeof ResvgClass } };
+      process.dlopen(mod, androidPath);
+      resvgModule = mod.exports;
+    } else {
+      resvgModule = nativeRequire()("@resvg/resvg-js") as { Resvg: typeof ResvgClass };
+    }
+  }
   return resvgModule.Resvg;
 }
 

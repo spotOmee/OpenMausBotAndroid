@@ -41,6 +41,7 @@ function knownDirs(home: string = homedir()): string[] {
     join(home, ".asdf", "shims"),
     join(home, ".local", "share", "mise", "shims"), // mise installer
     join(home, ".deno", "bin"),
+    ...(process.env.OMB_ANDROID_BIN_DIR ? [process.env.OMB_ANDROID_BIN_DIR] : []),
     join(home, "bin"),
     ...nvmBinDirs(home),
     // Mac Local VM runtimes: Docker Desktop's per-user CLI install and Podman's official pkg.
@@ -117,7 +118,7 @@ export function homeProgramDirs(home: string): string[] {
 export function augmentedPath(): string {
   if (cached === null) cached = buildPath();
   // The login shell reads its rc files from HOME, which a boxed bot can write.
-  if (!probed && !process.env.VITEST && !sealedFixture() && process.platform !== "win32" && !homeProgramsDistrusted()) {
+  if (!probed && !process.env.VITEST && !sealedFixture() && process.platform !== "win32" && process.platform !== "android" && !homeProgramsDistrusted()) {
     probed = true;
     probeLoginShellPath();
   }

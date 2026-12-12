@@ -20,7 +20,7 @@ export type LocalComputerConnection = {
   command: string;
   args: string[];
   env: Record<string, string>;
-  platform: "darwin" | "linux" | "win32";
+  platform: "darwin" | "linux" | "win32" | "android";
   generation?: string;
   scope: "local-computer";
 };
@@ -71,8 +71,8 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
   return Object.keys(value).length === expected.size && Object.keys(value).every((key) => expected.has(key));
 }
 
-function legacyPlatform(platform: NodeJS.Platform): "darwin" | "win32" | null {
-  if (platform === "darwin" || platform === "win32") return platform;
+function legacyPlatform(platform: NodeJS.Platform): "darwin" | "win32" | "android" | null {
+  if (platform === "darwin" || platform === "win32" || platform === "android") return platform;
   return null;
 }
 
@@ -107,6 +107,29 @@ function sameDriverFileIdentity(expected: unknown, actual: Record<string, string
     validDriverFileIdentity(expected) &&
     DRIVER_FILE_IDENTITY_KEYS.every((key) => expected[key] === actual[key])
   );
+}
+
+function decodeAndroidDescriptor(value: LegacyConnectionDescriptor): LocalComputerConnection | null {
+  if (
+    !value ||
+    (value as Record<string, unknown>).mode !== "android-bridge" ||
+    (Object.hasOwn(value, "status") && value.status !== "ready") ||
+    typeof value.mcpCommand !== "string" ||
+    !value.mcpCommand.trim()
+  ) {
+    return null;
+  }
+  if (!Array.isArray(value.mcpArgs) || value.mcpArgs.length === 0) return null;
+  if (!value.mcpArgs.every((arg) => typeof arg === "string")) return null;
+  if (!value.mcpEnv || typeof value.mcpEnv !== "object" || Array.isArray(value.mcpEnv)) return null;
+  if (!Object.values(value.mcpEnv).every((entry) => typeof entry === "string")) return null;
+  return {
+    command: value.mcpCommand,
+    args: value.mcpArgs as string[],
+    env: value.mcpEnv as Record<string, string>,
+    platform: "android",
+    scope: "local-computer",
+  };
 }
 
 function decodeLegacyDescriptor(
@@ -397,6 +420,9 @@ export function decodeCuaConnection(
   if (platform === "linux") {
     const decoded = decodeLinuxDescriptor(raw as LinuxConnectionDescriptor);
     return decoded && validateLinuxRuntime(raw as LinuxConnectionDescriptor) ? decoded : null;
+  }
+  if (platform === "android") {
+    return decodeAndroidDescriptor(raw as LegacyConnectionDescriptor);
   }
   return decodeLegacyDescriptor(raw as LegacyConnectionDescriptor, platform);
 }

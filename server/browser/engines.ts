@@ -185,7 +185,8 @@ export class ChromeEngine {
     this.#inUse = inUse;
     if (!inUse && !this.#cleared && this.#everUsed()) this.#tick();
     this.#cleared = true;
-    if (inUse && prepare && this.launcher.plan().kind !== "legacy") void this.launcher.prepare();
+    const usingPane = this.#options.pane?.wanted() === true && this.#options.pane.backend.available;
+    if (inUse && prepare && !usingPane && this.launcher.plan().kind !== "legacy") void this.launcher.prepare();
     if (starting) this.#tick();
     this.#timer ??= setInterval(() => { if (this.#inUse || this.#running()) this.#tick(); }, SWEEP_MS);
     this.#timer.unref?.();
@@ -233,6 +234,9 @@ export class ChromeEngine {
 
   /** For the browser status: what the new engine will run here. */
   summary(): { kind: "engine"; version: string; chrome: string; desktopView?: true } | { kind: "unavailable"; reason: string } {
+    if (this.#options.pane?.wanted() && this.#options.pane.backend.available) {
+      return { kind: "engine", version: "omb-cdp", chrome: process.platform === "android" ? "Android WebView" : this.launcher.describe() };
+    }
     const plan = this.launcher.plan();
     if (plan.kind === "legacy") return { kind: "unavailable", reason: `Chrome is needed for the new browser: ${plan.reason}` };
     return { kind: "engine", version: "omb-cdp", chrome: this.launcher.describe(), ...(this.desktopView() ? { desktopView: true as const } : {}) };

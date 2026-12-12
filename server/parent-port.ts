@@ -9,6 +9,9 @@
 //
 // Plain Node (`openmausbot serve`, a Cloud home) has no such port: `desktopParent` is undefined and nothing is kept.
 
+import "./android-bootstrap.ts";
+import { createAndroidParentPort } from "./android-parent.ts";
+
 export type ParentMessageEvent = { data?: unknown };
 export type ParentMessageListener = (event: ParentMessageEvent) => void;
 export interface ParentPortLike {
@@ -68,7 +71,7 @@ export function createParentDispatcher(port: ParentPortLike, options: { defer?: 
   };
 }
 
-const port = (process as NodeJS.Process & { parentPort?: ParentPortLike }).parentPort;
+const port = (process as NodeJS.Process & { parentPort?: ParentPortLike }).parentPort ?? createAndroidParentPort();
 
-/** Only Electron's utility process supplies the port, private to the desktop main process; plain Node leaves it absent. */
+/** Only Electron's utility process or Android's authenticated host bridge supplies the port; plain Node leaves it absent. */
 export const desktopParent: DesktopParent | undefined = port ? createParentDispatcher(port) : undefined;
