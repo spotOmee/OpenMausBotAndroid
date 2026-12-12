@@ -104,12 +104,21 @@ export function longPressHandlers(
  */
 export function touchContextMenuProps(
   onOpen: ((event: TouchContextEvent) => void) | undefined,
+  options?: LongPressOptions,
+): TouchContextMenuHandlers;
+export function touchContextMenuProps<T extends HTMLElement>(
+  onOpen: ((event: ReactMouseEvent<T>) => void) | undefined,
+  options?: LongPressOptions,
+): TouchContextMenuHandlers;
+export function touchContextMenuProps(
+  onOpen: ((event: never) => void) | undefined,
   options: LongPressOptions = {},
 ): TouchContextMenuHandlers {
   if (!onOpen) return {};
+  const open = onOpen as (event: TouchContextEvent) => void;
   const touch = longPressHandlers(
     ({ clientX, clientY, currentTarget }) => {
-      onOpen({
+      open({
         clientX,
         clientY,
         currentTarget,
