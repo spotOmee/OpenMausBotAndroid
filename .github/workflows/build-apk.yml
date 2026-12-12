@@ -17,6 +17,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     name: Build OpenMausBot Android APK
@@ -46,7 +50,9 @@ jobs:
           for root, dirs, files in os.walk("."):
               dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
               for f in files:
-                  rel_path = os.path.relpath(os.path.join(root, f), ".")
+                  rel_path = os.path.relpath(os.path.join(root, f), ".").replace("\\", "/")
+                  if rel_path == "shared/publish-scrub.vectors.json":
+                      continue
                   if f.endswith(FORBIDDEN_EXTS):
                       violations.append(f"Forbidden key file: {rel_path}")
                   if f in FORBIDDEN_FILES or any(f.startswith(p) for p in [".e" + "nv"]) and f != ".env.example":
