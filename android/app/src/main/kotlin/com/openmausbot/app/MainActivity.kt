@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
 
         val allowedOrigin = "http://127.0.0.1:${OmbApplication.instance.serverPort}"
         runCatching {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_JAVASCRIPT)) {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(webView, bridge.buildDocumentStartScript(), setOf(allowedOrigin))
             }
         }

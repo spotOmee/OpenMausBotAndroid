@@ -68,7 +68,7 @@ class OgbWebViewBridge(
         app.onPointCaptureListener = { path, prompt, _, _, _, _ ->
             val escapedPath = org.json.JSONObject.quote(path)
             val escapedPrompt = org.json.JSONObject.quote(prompt)
-            emitToJs("__ombDispatchPointCapture", "{"path":$escapedPath,"prompt":$escapedPrompt}")
+            emitToJs("__ombDispatchPointCapture", "{\"path\":$escapedPath,\"prompt\":$escapedPrompt}")
         }
     }
 
@@ -80,7 +80,7 @@ class OgbWebViewBridge(
         val q = org.json.JSONObject.quote(url)
         when {
             url.startsWith("openmausbot://install") -> emitToJs("__ombDispatchPackageInstall", q)
-            url.startsWith("openmausbot://cloud") -> emitToJs("__ombDispatchOpenSettings", ""cloud"")
+            url.startsWith("openmausbot://cloud") -> emitToJs("__ombDispatchOpenSettings", "\"cloud\"")
             url.startsWith("openmausbot://") -> emitToJs("__ombDispatchChatLink", q)
         }
     }
@@ -165,7 +165,7 @@ class OgbWebViewBridge(
             "speechStop" -> { app.speechBridge.stopDictation(); "null" }
             "permStatus" -> {
                 val mic = if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "granted" else "not-determined"
-                "{"mic":"$mic","pageMic":"allowed"}"
+                "{\"mic\":\"$mic\",\"pageMic\":\"allowed\"}"
             }
             "permRequestMic" -> activity.requestMicPermissionBlocking().toString()
             "permOpenSettings" -> {
@@ -249,14 +249,14 @@ class OgbWebViewBridge(
                     .header("X-OpenMausBot-Desktop-Owner", app.desktopMutationToken)
                     .put(body.toRequestBody("application/json".toMediaType()))
                     .build()
-                http.newCall(req).execute().use { resp -> resp.body?.string() ?: "{"ok":true}" }
+                http.newCall(req).execute().use { resp -> resp.body?.string() ?: "{\"ok\":true}" }
             }
             "credentialStore.unreadable" -> app.keystoreVault.storeUnreadable.toString()
             "credentialStore.reset" -> {
                 if (activity.showConfirmBlocking("Reset saved credentials in Android Keystore?")) {
                     app.keystoreVault.resetUnreadable()
-                    ""reset""
-                } else ""cancelled""
+                    "\"reset\""
+                } else "\"cancelled\""
             }
             "desktopProfile.systemName" -> org.json.JSONObject.quote(Build.MODEL ?: "Android")
             "desktopAnalytics.enabled" -> app.keystoreVault.getAnalyticsEnabled().toString()
@@ -381,7 +381,6 @@ class OgbWebViewBridge(
             "  };",
             "})();"
         )
-        return lines.joinToString("
-")
+        return lines.joinToString("\n")
     }
 }

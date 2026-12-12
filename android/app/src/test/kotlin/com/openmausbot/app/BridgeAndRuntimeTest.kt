@@ -10,7 +10,7 @@ import org.junit.Test
 class BridgeAndRuntimeTest {
     @Test
     fun parsesRuntimeManifestAndSelectsAbi() {
-        val raw = "{"appVersion":"0.1.204","builtAt":"2026-12-12T00:00:00Z","abis":[{"abi":"arm64-v8a","nodeVersion":"24.23.0-1","prootAvailable":true,"resvgAvailable":true}]}"
+        val raw = "{\"appVersion\":\"0.1.204\",\"builtAt\":\"2026-12-12T00:00:00Z\",\"abis\":[{\"abi\":\"arm64-v8a\",\"nodeVersion\":\"24.23.0-1\",\"prootAvailable\":true,\"resvgAvailable\":true}]}"
         val arm = AndroidRuntimeManager.parseManifestJson(raw, "arm64-v8a")
         assertEquals("0.1.204", arm.appVersion)
         assertEquals("24.23.0", arm.nodeVersion)
@@ -28,7 +28,7 @@ class BridgeAndRuntimeTest {
 
     @Test
     fun roundTripsWebSocketTextFrame() {
-        val payload = "{"type":"openmausbot:desktop-mutation-token","token":"abc"}"
+        val payload = "{\"type\":\"openmausbot:desktop-mutation-token\",\"token\":\"abc\"}"
         val frame = AndroidHostBridgeServer.encodeWebSocketTextFrame(payload)
         val (opcode, decoded) = AndroidHostBridgeServer.decodeSingleServerFrame(frame)
         assertEquals(0x1, opcode)

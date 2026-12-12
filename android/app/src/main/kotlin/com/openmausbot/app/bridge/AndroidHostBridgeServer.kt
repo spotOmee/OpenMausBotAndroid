@@ -132,8 +132,7 @@ class AndroidHostBridgeServer(
             val input = s.getInputStream()
             val out = s.getOutputStream()
             val headerBytes = readHeaderBlock(input) ?: return
-            val lines = headerBytes.toString(Charsets.ISO_8859_1).split("
-")
+            val lines = headerBytes.toString(Charsets.ISO_8859_1).split("\r\n")
             val requestLine = lines.firstOrNull()?.split(" ") ?: return
             if (requestLine.size < 2) return
             val method = requestLine[0].uppercase()
@@ -145,22 +144,17 @@ class AndroidHostBridgeServer(
             }
 
             if (headers["authorization"] != "Bearer $authToken") {
-                writeHttp(out, 401, "application/json", "{"error":"Unauthorized"}".toByteArray())
+                writeHttp(out, 401, "application/json", "{\"error\":\"Unauthorized\"}".toByteArray())
                 return
             }
 
             if (path == "/parent-port" && headers["upgrade"]?.lowercase() == "websocket") {
                 val wsKey = headers["sec-websocket-key"] ?: return
                 val accept = computeWebSocketAccept(wsKey)
-                val handshake = "HTTP/1.1 101 Switching Protocols
-" +
-                    "Upgrade: websocket
-" +
-                    "Connection: Upgrade
-" +
-                    "Sec-WebSocket-Accept: $accept
-
-"
+                val handshake = "HTTP/1.1 101 Switching Protocols\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    "Sec-WebSocket-Accept: $accept\r\n\r\n"
                 out.write(handshake.toByteArray(Charsets.ISO_8859_1))
                 out.flush()
                 serveWebSocket(input, out)
@@ -192,7 +186,7 @@ class AndroidHostBridgeServer(
                     val text = req["text"]?.jsonPrimitive?.content.orEmpty()
                     val voice = req["voice"]?.jsonPrimitive?.content
                     if (text.isBlank()) {
-                        writeHttp(out, 400, "application/json", "{"error":"Missing text"}".toByteArray())
+                        writeHttp(out, 400, "application/json", "{\"error\":\"Missing text\"}".toByteArray())
                     } else {
                         runCatching { speechBridge.synthesizeWav(text, voice) }
                             .onSuccess { wav -> writeHttp(out, 200, "audio/wav", wav) }
@@ -210,7 +204,7 @@ class AndroidHostBridgeServer(
                     val res = dispatchCuaTool(name, args)
                     writeHttp(out, 200, "application/json", res.toString().toByteArray())
                 }
-                else -> writeHttp(out, 404, "application/json", "{"error":"Not found"}".toByteArray())
+                else -> writeHttp(out, 404, "application/json", "{\"error\":\"Not found\"}".toByteArray())
             }
         }
     }
@@ -463,15 +457,10 @@ class AndroidHostBridgeServer(
     }
 
     private fun writeHttp(out: OutputStream, status: Int, contentType: String, body: ByteArray) {
-        val header = "HTTP/1.1 $status ${if (status == 200) "OK" else "Error"}
-" +
-            "Content-Type: $contentType
-" +
-            "Content-Length: ${body.size}
-" +
-            "Connection: close
-
-"
+        val header = "HTTP/1.1 $status ${if (status == 200) "OK" else "Error"}\r\n" +
+            "Content-Type: $contentType\r\n" +
+            "Content-Length: ${body.size}\r\n" +
+            "Connection: close\r\n\r\n"
         out.write(header.toByteArray(Charsets.ISO_8859_1))
         out.write(body)
         out.flush()
