@@ -45,6 +45,27 @@ class BotWebViewManager(
     private val tabCounter = AtomicInteger(0)
     private val browsers = ConcurrentHashMap<String, BrowserState>()
     private val tabs = ConcurrentHashMap<String, TabState>()
+    private val holds = ConcurrentHashMap<String, Boolean>()
+
+    data class PaneLayoutRequest(
+        val botId: String,
+        val threadId: String?,
+        val profile: String?,
+        val x: Int,
+        val y: Int,
+        val width: Int,
+        val height: Int,
+        val visible: Boolean,
+    )
+
+    @Volatile
+    private var activeTabId: String? = null
+
+    @Volatile
+    private var pendingPaneLayout: PaneLayoutRequest? = null
+
+    @Volatile
+    var paneHostHandler: ((webView: WebView?, x: Int, y: Int, width: Int, height: Int, visible: Boolean) -> Unit)? = null
 
     private data class BrowserState(
         val id: String,
@@ -97,6 +118,13 @@ class BotWebViewManager(
                 val method = msg["method"]?.jsonPrimitive?.content ?: return
                 val params = msg["params"]?.jsonObject ?: buildJsonObject { }
                 mainHandler.post { handleCdp(browser, req, tab, method, params) }
+            }
+            "front" -> {
+                val tab = msg["tab"]?.jsonPrimitive?.content ?: return
+                mainHandler.post {
+                    activeTabId = tab
+                    applyPendingPaneLayout()
+                }
             }
             "close-tab" -> {
                 val browser = msg["browser"]?.jsonPrimitive?.content ?: return
@@ -177,6 +205,7 @@ class BotWebViewManager(
         val state = TabState(browser, tabId, targetId, wv)
         tabs[tabId] = state
         bState.tabIds.add(tabId)
+        activeTabId = tabId
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
@@ -251,6 +280,7 @@ class BotWebViewManager(
             put("url", JsonPrimitive(state.currentUrl))
             put("title", JsonPrimitive(state.currentTitle))
         })
+        applyPendingPaneLayout()
         postPaneEvent(buildJsonObject {
             put("type", JsonPrimitive(PANE_MESSAGE))
             put("op", JsonPrimitive("tab"))
@@ -578,6 +608,69 @@ class BotWebViewManager(
             put("browser", JsonPrimitive(browser))
             put("reason", JsonPrimitive("closed"))
         })
+    }
+
+    fun showPane(
+        botId: String,
+        threadId: String?,
+        profile: String?,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        visible: Boolean,
+    ): Boolean {
+        val req = PaneLayoutRequest(botId, threadId, profile, x, y, width, height, visible)
+        pendingPaneLayout = if (visible && width > 0 && height > 0) req else null
+        var mounted = false
+        val latch = java.util.concurrent.CountDownLatch(1)
+        mainHandler.post {
+            try {
+                mounted = applyPaneLayoutNow(req)
+            } finally {
+                latch.countDown()
+            }
+        }
+        runCatching { latch.await(400, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return mounted
+    }
+
+    fun setPaneHold(botId: String, held: Boolean): Boolean {
+        holds[botId] = held
+        return held
+    }
+
+    private fun resolveTabForPane(req: PaneLayoutRequest): TabState? {
+        activeTabId?.let { id -> tabs[id] }?.let { tab ->
+            if (req.profile.isNullOrBlank() || tab.browser.contains(req.profile) || browsers[tab.browser]?.partition?.contains(req.profile) == true) {
+                return tab
+            }
+        }
+        val candidates = tabs.values.toList()
+        if (!req.profile.isNullOrBlank()) {
+            candidates.lastOrNull { it.browser.contains(req.profile) || browsers[it.browser]?.partition?.contains(req.profile) == true }?.let { return it }
+        }
+        return candidates.lastOrNull { it.browser.contains(req.botId) } ?: candidates.lastOrNull()
+    }
+
+    private fun applyPendingPaneLayout() {
+        val req = pendingPaneLayout ?: return
+        applyPaneLayoutNow(req)
+    }
+
+    private fun applyPaneLayoutNow(req: PaneLayoutRequest): Boolean {
+        val handler = paneHostHandler ?: return false
+        if (!req.visible || req.width <= 0 || req.height <= 0) {
+            handler(null, 0, 0, 0, 0, false)
+            return false
+        }
+        val tab = resolveTabForPane(req)
+        if (tab == null) {
+            handler(null, 0, 0, 0, 0, false)
+            return false
+        }
+        handler(tab.webView, req.x, req.y, req.width, req.height, true)
+        return true
     }
 
     companion object {

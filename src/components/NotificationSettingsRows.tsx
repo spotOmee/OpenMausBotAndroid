@@ -136,13 +136,20 @@ function useNotificationPermission() {
 /** A browser shows nothing until it is asked from a click. */
 /** `besideStatus`: the status row above already says the browser blocks notifications. */
 export function DeviceNotificationsRow({ simple = false, besideStatus = false }: { simple?: boolean; besideStatus?: boolean }) {
+  const { status } = useNotificationStatus();
   const [permission, setPermission] = useNotificationPermission();
   const enabled = useFinishedNotifications();
-  if (typeof Notification === "undefined") return null;
+  const androidNative = typeof window !== "undefined" && window.ogb?.platform === "android" && Boolean(window.ogb?.desktopNotifications);
+  if (typeof Notification === "undefined" && !androidNative) return null;
 
-  const blocked = permission === "denied";
+  const granted = androidNative ? status?.kind === "on" : permission === "granted";
+  const blocked = androidNative ? status?.kind === "blocked" : permission === "denied";
   const toggle = async () => {
-    if (permission === "granted") return setFinishedNotifications(!enabled);
+    if (granted) return setFinishedNotifications(!enabled);
+    if (androidNative) {
+      await openNotificationSettings();
+      return;
+    }
     const next = await requestNotificationPermission();
     if (!next) return;
     setPermission(next);
@@ -155,7 +162,7 @@ export function DeviceNotificationsRow({ simple = false, besideStatus = false }:
       subtitle={t(blocked && !besideStatus ? "settings.deviceNotifications.blocked" : simple ? "settings.simple.deviceNotifications" : "settings.deviceNotifications.subtitle")}
     >
       <Switch
-        checked={permission === "granted" && enabled}
+        checked={granted && enabled}
         disabled={blocked}
         aria-label={t("settings.deviceNotifications.show")}
         onClick={() => void toggle()}
@@ -166,10 +173,12 @@ export function DeviceNotificationsRow({ simple = false, besideStatus = false }:
 
 /** Scheduled routine reports, apart from chat replies; it can be changed once the browser lets this app notify. */
 export function ReportNotificationsRow({ simple = false }: { simple?: boolean }) {
+  const { status } = useNotificationStatus();
   const [permission] = useNotificationPermission();
   const enabled = useReportNotifications();
-  if (typeof Notification === "undefined") return null;
-  const allowed = permission === "granted";
+  const androidNative = typeof window !== "undefined" && window.ogb?.platform === "android" && Boolean(window.ogb?.desktopNotifications);
+  if (typeof Notification === "undefined" && !androidNative) return null;
+  const allowed = androidNative ? status?.kind === "on" : permission === "granted";
   return (
     <SettingRow title={t("settings.reportNotifications.title")} subtitle={t(simple ? "settings.simple.reportNotifications" : "settings.reportNotifications.subtitle")}>
       <Switch

@@ -617,7 +617,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       </div>
       {/* Last child on purpose: Blink resolves -webkit-app-region in DOM order, so no-drag buttons must follow every drag region. */}
       <WindowCaptionButtons
-        visible={capabilities.windowChrome === "win-caption" && Boolean(window.ogb?.windowControls)}
+        visible={capabilities.windowChrome === "win-caption" && Boolean(window.ogb?.windowControls) && (capabilities.host?.platform !== "android" || !phoneLayout)}
       />
     </div>
   );

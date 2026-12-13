@@ -3,6 +3,7 @@ import { useStoreDispatch } from "@/state/store-select";
 import { useEffect } from "react";
 
 import { railTabsSupported, sayFrameDrawn, useTabsRoom } from "@/lib/chrome-rail";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { usePlaces } from "@/lib/places";
@@ -38,6 +39,8 @@ export function WindowFrameBar({ notifications = false, sidebarUpdate = false, r
   const tabsRoom = useTabsRoom(tabsHere);
   // Read on every draw: the frame goes off after the first draw when main says the person turned it off, and a hook
   // called only while it is on would shift the ones after it.
+  const phoneLayout = useMediaQuery(PHONE_LAYOUT, false);
+  const hideAndroidPhoneCaptions = capabilities.host?.platform === "android" && phoneLayout;
   const places = usePlaces();
   const tabsShown = tabsHere && places.tabs === true;
   useEffect(() => { if (frameable) sayFrameDrawn(framed, barHeight(tabsSupported)); }, [frameable, framed, tabsSupported]);
@@ -57,7 +60,7 @@ export function WindowFrameBar({ notifications = false, sidebarUpdate = false, r
         <FrameBarPinnedPages />
       </div>
       {tabsShown ? <span aria-hidden="true" /> : <WindowPlaceTitle />}
-      <div data-frame-bar-end className={cn("flex items-center justify-end gap-0.5", mac ? "pr-2" : "pr-[140px]")}>
+      <div data-frame-bar-end className={cn("flex items-center justify-end gap-0.5", mac || hideAndroidPhoneCaptions ? "pr-2" : "pr-[140px]")}>
         {!sidebarUpdate && <UpdateIndicator bar={FRAME_BAR_BUTTON} />}
         {notifications && <NotificationBell bar={FRAME_BAR_BUTTON} />}
         <button

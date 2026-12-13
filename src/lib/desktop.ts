@@ -49,7 +49,8 @@ export function initialDesktopCapabilities(): DesktopCapabilities {
       platform: platform === "darwin" || platform === "linux" || platform === "win32" || platform === "android" ? platform : "other",
       label: platform === "darwin" ? "macOS" : platform === "linux" ? "Linux" : platform === "win32" ? "Windows" : platform === "android" ? "Android" : "Desktop",
     },
-    windowChrome: isMac ? "mac-inset" : platform === "win32" ? "win-caption" : "native",
+    windowChrome: isMac ? "mac-inset" : (isWindows || isAndroid) ? "win-caption" : "native",
+    ...(isAndroid ? { windowFrame: true } : {}),
     ...(isAndroid ? {
       screenPreview: { available: true, interaction: "media-projection" as const },
       localComputer: { available: false, support: "supported" as const, enabled: false, status: "unavailable" as const },

@@ -20,7 +20,7 @@ export function WindowFrameRow() {
     return () => { alive = false; };
   }, [bridge]);
   const platform = capabilities.host?.platform;
-  if (!bridge || !state || (platform !== "darwin" && platform !== "win32")) return null;
+  if (!bridge || !state || (platform !== "darwin" && platform !== "win32" && platform !== "android")) return null;
   const relaunch = window.ogb?.relaunch;
   const toggle = () => void bridge.set(!state.on).then(setState).catch(() => {});
   return <div data-window-frame-switch>

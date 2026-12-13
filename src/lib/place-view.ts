@@ -38,7 +38,7 @@ export function serverKind(config: Pick<ConfigStatus, "cloudHome"> | null | unde
   if (config?.cloudHome) return "my-cloud";
   if (pageOnRemoteServer(capabilities)) return "remote";
   const { platform } = capabilities.host;
-  return platform === "darwin" ? "mac" : platform === "win32" ? "pc" : "linux";
+  return platform === "darwin" ? "mac" : (platform === "win32" || platform === "android") ? "pc" : "linux";
 }
 
 function engineFacts(instance: InstanceInfo | undefined, model: string | undefined): PlaceFacts["engine"] {

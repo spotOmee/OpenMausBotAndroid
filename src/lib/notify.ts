@@ -37,11 +37,13 @@ export function showNotification(
   avatarUrl?: string | null,
   visibleThreadId?: string | null,
 ) {
-  if (typeof Notification === "undefined") return;
+  const desktop = typeof window !== "undefined" ? window.ogb?.desktopNotifications : undefined;
+  const nativeBridge = typeof window !== "undefined" && window.ogb?.platform === "android" && Boolean(desktop);
+  if (typeof Notification === "undefined" && !nativeBridge) return;
   if (frame.kind === "done" && !(frame.routine ? reportNotificationsEnabled() : finishedNotificationsEnabled())) return;
   const spend = frame.kind === "spend";
   if (!spend && document.hasFocus() && visibleThreadId === frame.threadId) return;
-  if (Notification.permission !== "granted") return;
+  if (!nativeBridge && (typeof Notification === "undefined" || Notification.permission !== "granted")) return;
 
   const title = placeName ? `${placeName} · ${frame.title}` : frame.title;
   // Entries saved before the harness spoke plain text still carry Markdown.
@@ -58,7 +60,6 @@ export function showNotification(
       onOpen({ botId: frame.botId, threadId: frame.threadId });
     };
   };
-  const desktop = window.ogb?.desktopNotifications;
   if (!desktop) return shownByPage();
   void desktop.show({
     title, body, tag: options.tag, silent: options.silent === true, picture: options.icon, botId: frame.botId, threadId: frame.threadId,

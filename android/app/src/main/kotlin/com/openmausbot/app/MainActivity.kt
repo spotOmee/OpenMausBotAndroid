@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,14 +15,19 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -30,27 +36,46 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.openmausbot.app.accessibility.OmbAccessibilityService
 import com.openmausbot.app.bridge.OgbWebViewBridge
 import com.openmausbot.app.screen.ScreenCaptureManager
 import com.openmausbot.app.service.OmbServerService
-import com.openmausbot.app.service.ScreenCaptureService
 import com.openmausbot.app.service.ServerBootStage
 import com.openmausbot.app.ui.QrScannerActivity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import java.io.File
+import java.lang.ref.WeakReference
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private lateinit var rootLayout: FrameLayout
     private lateinit var webView: WebView
+    private lateinit var browserPaneHost: FrameLayout
+    private lateinit var viewerOverlay: LinearLayout
+    private lateinit var viewerTitle: TextView
+    private lateinit var viewerWebView: WebView
     private lateinit var bootOverlay: LinearLayout
+    private lateinit var bootSpinner: ProgressBar
     private lateinit var bootLabel: TextView
+    private lateinit var bootLogScroll: ScrollView
+    private lateinit var bootLogText: TextView
+    private lateinit var bootActionsRow: LinearLayout
     private lateinit var bridge: OgbWebViewBridge
+
+    private var scriptHandler: ScriptHandler? = null
     private var loadedServer = false
+    private var activeViewerContextId: String? = null
+    private var viewerOpen = false
+    @Volatile var isWindowMaximized: Boolean = false
+        private set
 
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var micDeferred: CompletableDeferred<Boolean>? = null
@@ -114,10 +139,12 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OmbApplication.instance.activeActivity = WeakReference(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        applySystemBarAppearance(darkIcons = false)
 
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#111317")) }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+        rootLayout = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#111317")) }
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
@@ -134,26 +161,44 @@ class MainActivity : ComponentActivity() {
         }
         bridge = OgbWebViewBridge(this, webView)
         webView.addJavascriptInterface(bridge, "__ombAndroid")
-
-        val allowedOrigin = "http://127.0.0.1:${OmbApplication.instance.serverPort}"
-        runCatching {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(webView, bridge.buildDocumentStartScript(), setOf(allowedOrigin))
-            }
-        }
+        refreshDocumentStartScripts()
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url ?: return false
-                if (url.toString().startsWith(allowedOrigin)) return false
+                if (isAllowedAppUrl(url.toString())) return false
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
                 return true
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                if (url?.startsWith(allowedOrigin) == true) {
+                if (url != null && isAllowedAppUrl(url)) {
                     view.evaluateJavascript(bridge.buildDocumentStartScript(), null)
                 }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest?, error: WebResourceError?) {
+                if (request?.isForMainFrame == true) {
+                    val url = request.url?.toString().orEmpty()
+                    if (url.startsWith(localOrigin())) {
+                        view.postDelayed({
+                            if (OmbServerService.state.value.stage == ServerBootStage.READY) {
+                                view.loadUrl(url)
+                            } else {
+                                loadedServer = false
+                                bootOverlay.visibility = View.VISIBLE
+                            }
+                        }, 600L)
+                    }
+                }
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                loadedServer = false
+                if (OmbServerService.state.value.stage == ServerBootStage.READY) {
+                    webView.post { webView.loadUrl("${localOrigin()}/") }
+                }
+                return true
             }
         }
 
@@ -173,26 +218,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        bootOverlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#111317"))
-            setPadding(48, 48, 48, 48)
+        browserPaneHost = FrameLayout(this).apply {
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
         }
-        val spinner = ProgressBar(this)
-        bootLabel = TextView(this).apply {
-            text = "Starting OpenMausBot..."
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            gravity = Gravity.CENTER
-            setPadding(0, 32, 0, 0)
+        OmbApplication.instance.botWebViewManager.paneHostHandler = { paneView, xDp, yDp, wDp, hDp, visible ->
+            attachBrowserPaneView(paneView, xDp, yDp, wDp, hDp, visible)
         }
-        bootOverlay.addView(spinner)
-        bootOverlay.addView(bootLabel)
 
-        root.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        root.addView(bootOverlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        setContentView(root)
+        viewerOverlay = buildViewerOverlay()
+        bootOverlay = buildBootOverlay()
+
+        rootLayout.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        rootLayout.addView(browserPaneHost, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        rootLayout.addView(viewerOverlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        rootLayout.addView(bootOverlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        setContentView(rootLayout)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -206,27 +248,296 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (this@MainActivity::webView.isInitialized && webView.canGoBack()) webView.goBack()
-                else moveTaskToBack(true)
+                if (viewerOpen) {
+                    closeDesktopViewer(activeViewerContextId)
+                    return
+                }
+                if (bootOverlay.visibility == View.VISIBLE) {
+                    moveTaskToBack(true)
+                    return
+                }
+                webView.evaluateJavascript("(function(){try{return window.__ombHandleAndroidBack?Boolean(window.__ombHandleAndroidBack()):false;}catch(e){return false;}})()") { raw ->
+                    if (raw == "true") return@evaluateJavascript
+                    if (webView.canGoBack()) webView.goBack()
+                    else moveTaskToBack(true)
+                }
             }
         })
 
         lifecycleScope.launch {
             OmbServerService.state.collectLatest { st ->
                 bootLabel.text = st.detail
-                if (st.stage == ServerBootStage.READY) {
-                    bootOverlay.visibility = View.GONE
-                    if (!loadedServer) {
-                        loadedServer = true
-                        webView.loadUrl("http://127.0.0.1:${st.port}/")
+                when (st.stage) {
+                    ServerBootStage.READY -> {
+                        bootSpinner.visibility = View.VISIBLE
+                        bootLogScroll.visibility = View.GONE
+                        bootActionsRow.visibility = View.GONE
+                        bootOverlay.visibility = View.GONE
+                        refreshDocumentStartScripts()
+                        if (!loadedServer) {
+                            loadedServer = true
+                            webView.loadUrl(initialWorkspaceUrl())
+                        }
                     }
-                } else if (!loadedServer) {
-                    bootOverlay.visibility = View.VISIBLE
+                    ServerBootStage.ERROR -> {
+                        bootSpinner.visibility = View.GONE
+                        val excerpt = st.errorLog
+                        if (!excerpt.isNullOrBlank()) {
+                            bootLogText.text = excerpt
+                            bootLogScroll.visibility = View.VISIBLE
+                            bootLogScroll.post { bootLogScroll.fullScroll(View.FOCUS_DOWN) }
+                        } else {
+                            bootLogScroll.visibility = View.GONE
+                        }
+                        bootActionsRow.visibility = View.VISIBLE
+                        if (!loadedServer) bootOverlay.visibility = View.VISIBLE
+                    }
+                    else -> {
+                        bootSpinner.visibility = View.VISIBLE
+                        bootLogScroll.visibility = View.GONE
+                        bootActionsRow.visibility = View.GONE
+                        if (!loadedServer) bootOverlay.visibility = View.VISIBLE
+                    }
                 }
             }
         }
         lifecycleScope.launch {
             OmbAccessibilityService.connected.collectLatest { bridge.pushCapabilitiesUpdate() }
+        }
+    }
+
+    private fun buildBootOverlay(): LinearLayout {
+        val density = resources.displayMetrics.density
+        val pad = (24 * density).roundToInt()
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#111317"))
+            setPadding(pad, pad, pad, pad)
+        }
+        bootSpinner = ProgressBar(this)
+        bootLabel = TextView(this).apply {
+            text = "Starting OpenMausBot..."
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.CENTER
+            setPadding(0, (16 * density).roundToInt(), 0, (12 * density).roundToInt())
+        }
+        bootLogText = TextView(this).apply {
+            setTextColor(Color.parseColor("#E6EDF3"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding((12 * density).roundToInt(), (10 * density).roundToInt(), (12 * density).roundToInt(), (10 * density).roundToInt())
+        }
+        bootLogScroll = ScrollView(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#1B1F27"))
+            addView(bootLogText, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val retryBtn = Button(this).apply {
+            text = "Retry Now"
+            setOnClickListener {
+                bootSpinner.visibility = View.VISIBLE
+                bootLabel.text = "Retrying server startup..."
+                OmbServerService.retry(this@MainActivity)
+            }
+        }
+        val exportBtn = Button(this).apply {
+            text = "Share Log"
+            setOnClickListener { bridge.exportDiagnosticsSync() }
+        }
+        bootActionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(0, (14 * density).roundToInt(), 0, 0)
+            addView(retryBtn)
+            addView(exportBtn)
+        }
+        layout.addView(bootSpinner)
+        layout.addView(bootLabel)
+        layout.addView(bootLogScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (220 * density).roundToInt()))
+        layout.addView(bootActionsRow)
+        return layout
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildViewerOverlay(): LinearLayout {
+        val density = resources.displayMetrics.density
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#181B22"))
+            setPadding((14 * density).roundToInt(), (8 * density).roundToInt(), (10 * density).roundToInt(), (8 * density).roundToInt())
+        }
+        viewerTitle = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = Button(this).apply {
+            text = "Close"
+            setOnClickListener { closeDesktopViewer(activeViewerContextId) }
+        }
+        header.addView(viewerTitle)
+        header.addView(closeBtn)
+
+        viewerWebView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            webViewClient = WebViewClient()
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#111317"))
+            addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(viewerWebView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+    }
+
+    private fun attachBrowserPaneView(paneView: WebView?, xDp: Int, yDp: Int, wDp: Int, hDp: Int, visible: Boolean) {
+        if (!visible || paneView == null || wDp <= 0 || hDp <= 0) {
+            browserPaneHost.removeAllViews()
+            browserPaneHost.visibility = View.GONE
+            return
+        }
+        val density = resources.displayMetrics.density
+        val left = (xDp * density).roundToInt()
+        val top = (yDp * density).roundToInt()
+        val width = (wDp * density).roundToInt().coerceAtLeast(1)
+        val height = (hDp * density).roundToInt().coerceAtLeast(1)
+        (paneView.parent as? ViewGroup)?.let { parent ->
+            if (parent !== browserPaneHost) parent.removeView(paneView)
+        }
+        val lp = FrameLayout.LayoutParams(width, height).apply {
+            leftMargin = left
+            topMargin = top
+        }
+        if (paneView.parent !== browserPaneHost) {
+            browserPaneHost.removeAllViews()
+            browserPaneHost.addView(paneView, lp)
+        } else {
+            paneView.layoutParams = lp
+        }
+        browserPaneHost.visibility = View.VISIBLE
+    }
+
+    fun openDesktopViewer(url: String, title: String, contextId: String): Boolean {
+        runOnUiThread {
+            activeViewerContextId = contextId
+            viewerOpen = true
+            viewerTitle.text = title.ifBlank { "Live Desktop" }
+            viewerOverlay.visibility = View.VISIBLE
+            viewerWebView.loadUrl(url)
+            bridge.notifyDesktopViewerState(true, contextId)
+        }
+        return true
+    }
+
+    fun closeDesktopViewer(contextId: String?): Boolean {
+        val current = activeViewerContextId
+        if (!viewerOpen) return false
+        if (contextId != null && current != null && contextId != current) return false
+        runOnUiThread {
+            viewerOpen = false
+            activeViewerContextId = null
+            viewerWebView.loadUrl("about:blank")
+            viewerOverlay.visibility = View.GONE
+            bridge.notifyDesktopViewerState(false, current)
+        }
+        return true
+    }
+
+    fun currentViewerState(): Pair<Boolean, String?> = viewerOpen to activeViewerContextId
+
+    fun toggleMaximizeFullscreen(): Boolean {
+        isWindowMaximized = !isWindowMaximized
+        runOnUiThread {
+            val ctrl = WindowInsetsControllerCompat(window, rootLayout)
+            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (isWindowMaximized) ctrl.hide(WindowInsetsCompat.Type.systemBars())
+            else ctrl.show(WindowInsetsCompat.Type.systemBars())
+            bridge.notifyMaximizedChanged(isWindowMaximized)
+        }
+        return true
+    }
+
+    fun applySkinTheme(skin: String) {
+        val light = skin in setOf("daylight", "linen", "paper", "sand", "warm", "ivory", "light", "morning")
+        runOnUiThread {
+            applySystemBarAppearance(darkIcons = light)
+            val bg = if (light) Color.parseColor("#F5F4F0") else Color.parseColor("#111317")
+            rootLayout.setBackgroundColor(bg)
+            bootOverlay.setBackgroundColor(bg)
+        }
+    }
+
+    private fun applySystemBarAppearance(darkIcons: Boolean) {
+        val ctrl = WindowInsetsControllerCompat(window, window.decorView)
+        ctrl.isAppearanceLightStatusBars = darkIcons
+        ctrl.isAppearanceLightNavigationBars = darkIcons
+    }
+
+    fun localOrigin(): String = "http://127.0.0.1:${OmbApplication.instance.serverPort}"
+
+    private fun savedOrigins(): Set<String> {
+        val out = linkedSetOf(localOrigin())
+        runCatching {
+            val arr = JSONArray(OmbApplication.instance.keystoreVault.getSavedWorkspacesJson())
+            for (i in 0 until arr.length()) {
+                val origin = arr.optJSONObject(i)?.optString("origin")?.trim().orEmpty()
+                if (origin.startsWith("http://") || origin.startsWith("https://")) out.add(origin.trimEnd('/'))
+            }
+        }
+        return out
+    }
+
+    private fun isAllowedAppUrl(url: String): Boolean {
+        val normalized = runCatching {
+            val u = Uri.parse(url)
+            "${u.scheme}://${u.encodedAuthority}".trimEnd('/')
+        }.getOrNull() ?: return false
+        return normalized in savedOrigins()
+    }
+
+    private fun initialWorkspaceUrl(): String {
+        val activeId = OmbApplication.instance.keystoreVault.getActiveWorkspaceId()
+        if (activeId == "local") return "${localOrigin()}/"
+        runCatching {
+            val arr = JSONArray(OmbApplication.instance.keystoreVault.getSavedWorkspacesJson())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("id") == activeId) {
+                    val origin = obj.optString("origin").trim().trimEnd('/')
+                    if (origin.startsWith("http://") || origin.startsWith("https://")) return "$origin/"
+                }
+            }
+        }
+        return "${localOrigin()}/"
+    }
+
+    fun refreshDocumentStartScripts() {
+        runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                scriptHandler?.remove()
+                scriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    bridge.buildDocumentStartScript(),
+                    savedOrigins(),
+                )
+            }
+        }
+    }
+
+    fun loadWorkspaceUrl(url: String) {
+        refreshDocumentStartScripts()
+        runOnUiThread {
+            webView.loadUrl(url)
         }
     }
 
@@ -237,23 +548,42 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        val botId = intent?.getStringExtra(EXTRA_NOTIF_BOT_ID)
+        val threadId = intent?.getStringExtra(EXTRA_NOTIF_THREAD_ID)
+        if (!botId.isNullOrBlank() && !threadId.isNullOrBlank()) {
+            bridge.pushNotificationOpen(botId, threadId)
+        }
         val data = intent?.dataString ?: return
         if (data.startsWith("openmausbot://")) bridge.pushDeepLink(data)
     }
 
     override fun onResume() {
         super.onResume()
+        OmbApplication.instance.activeActivity = WeakReference(this)
         bridge.pushCapabilitiesUpdate()
     }
 
     override fun onDestroy() {
+        if (OmbApplication.instance.activeActivity?.get() === this) {
+            OmbApplication.instance.activeActivity = null
+        }
+        OmbApplication.instance.botWebViewManager.paneHostHandler = null
         OmbApplication.instance.nsdBridge.stopDiscovery()
+        runCatching { viewerWebView.destroy() }
         webView.destroy()
         super.onDestroy()
     }
 
     fun openAccessibilitySettings() { runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
     fun openOverlaySettings() { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } }
+    fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        }
+        runCatching { startActivity(intent) }
+    }
     fun openBatterySettings() {
         runCatching { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
             .onFailure { runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
@@ -301,5 +631,23 @@ class MainActivity : ComponentActivity() {
                 .show()
         }
         return d.await()
+    }
+
+    suspend fun showChoiceListBlocking(title: String, labels: List<String>): Int {
+        val d = CompletableDeferred<Int>()
+        runOnUiThread {
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(labels.toTypedArray()) { _, which -> d.complete(which) }
+                .setNegativeButton("Cancel") { _, _ -> d.complete(-1) }
+                .setOnCancelListener { d.complete(-1) }
+                .show()
+        }
+        return d.await()
+    }
+
+    companion object {
+        const val EXTRA_NOTIF_BOT_ID = "omb_notif_bot_id"
+        const val EXTRA_NOTIF_THREAD_ID = "omb_notif_thread_id"
     }
 }
