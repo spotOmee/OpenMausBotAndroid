@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   previewBrowserSignIn, readSessionState, rememberTeamSignIn, takeBrowserSignInFromLocation, takePairingCodeFromLocation, takeInvitedEmailFromLocation,
@@ -100,8 +100,39 @@ async function chooseRoot(): Promise<React.ReactNode> {
   return <App />;
 }
 
+function notifyAndroidPageReady() {
+  const android = (window as { __ombAndroid?: { reportPageReady?: () => void } }).__ombAndroid;
+  if (typeof android?.reportPageReady === "function") {
+    requestAnimationFrame(() => android.reportPageReady?.());
+  }
+}
+
+function notifyAndroidPageError(error: unknown) {
+  const android = (window as { __ombAndroid?: { reportPageError?: (message: string) => void } }).__ombAndroid;
+  const message = error instanceof Error ? (error.stack || error.message) : String(error);
+  android?.reportPageError?.(message);
+}
+
+function ThrowOnRender({ error }: { error: unknown }): never {
+  throw error instanceof Error ? error : new Error(String(error));
+}
+
+function mountRoot(node: ReactNode) {
+  const rootEl = document.getElementById("root")!;
+  try {
+    createRoot(rootEl).render(<StrictMode><PageBoundary>{node}</PageBoundary></StrictMode>);
+    notifyAndroidPageReady();
+  } catch (error: unknown) {
+    notifyAndroidPageError(error);
+  }
+}
+
 // The window is named before the brand file is asked for: the answer only ever renames it.
 document.title = productName();
-void Promise.all([bootstrapBrand(), chooseRoot(), pageLanguage]).then(([, root]) => {
-  createRoot(document.getElementById("root")!).render(<StrictMode><PageBoundary>{root}</PageBoundary></StrictMode>);
-});
+void Promise.all([bootstrapBrand(), chooseRoot(), pageLanguage]).then(
+  ([, root]) => mountRoot(root),
+  (error: unknown) => {
+    notifyAndroidPageError(error);
+    mountRoot(<ThrowOnRender error={error} />);
+  },
+);

@@ -67,7 +67,7 @@ export function AndroidLocalControl() {
             <span className="truncate text-ink">{t("computer.android.accessibility")}</span>
           </div>
           <button type="button" disabled={busy} onClick={() => void trigger(() => bridge?.openAccessibilitySettings())}
-            className="shrink-0 rounded-md bg-raised px-2.5 py-1 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50">
+            className="shrink-0 rounded-md bg-raised px-2.5 py-1 touch:min-h-10 touch:px-3.5 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50">
             {perms?.accessibility ? t("computer.android.enabled") : t("computer.android.enable")}
           </button>
         </div>
@@ -78,7 +78,7 @@ export function AndroidLocalControl() {
             <span className="truncate text-ink">{t("computer.android.screenCapture")}</span>
           </div>
           <button type="button" disabled={busy} onClick={() => void trigger(() => bridge?.requestScreenCapture())}
-            className="shrink-0 rounded-md bg-raised px-2.5 py-1 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50">
+            className="shrink-0 rounded-md bg-raised px-2.5 py-1 touch:min-h-10 touch:px-3.5 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50">
             {perms?.screenCapture ? t("computer.android.enabled") : t("computer.android.grant")}
           </button>
         </div>
@@ -89,7 +89,7 @@ export function AndroidLocalControl() {
             <span className="truncate text-ink">{t("computer.android.overlay")}</span>
           </div>
           <button type="button" disabled={busy} onClick={() => void trigger(() => bridge?.openOverlaySettings())}
-            className="shrink-0 rounded-md bg-raised px-2.5 py-1 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50">
+            className="shrink-0 rounded-md bg-raised px-2.5 py-1 touch:min-h-10 touch:px-3.5 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50">
             {perms?.overlay ? t("computer.android.enabled") : t("computer.android.enable")}
           </button>
         </div>
@@ -100,7 +100,7 @@ export function AndroidLocalControl() {
             <span className="truncate text-ink">{t("computer.android.keepAlive")}</span>
           </div>
           <button type="button" disabled={busy} onClick={() => void trigger(() => bridge?.openBatterySettings())}
-            className="shrink-0 rounded-md bg-raised px-2.5 py-1 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50">
+            className="shrink-0 rounded-md bg-raised px-2.5 py-1 touch:min-h-10 touch:px-3.5 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50">
             {perms?.batteryUnrestricted ? t("computer.android.enabled") : t("computer.android.configure")}
           </button>
         </div>

@@ -31,7 +31,7 @@ import type { PagePick } from "../../shared/browser-pick";
 
 const BrowserDesktop = lazy(() => import("./browser/BrowserDesktop").then((module) => ({ default: module.BrowserDesktop })));
 
-const button = "rounded-md p-1.5 text-ink-secondary hover:bg-inset hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed";
+const button = "inline-flex items-center justify-center rounded-md p-1.5 touch:min-h-10 touch:min-w-10 touch:p-2 text-ink-secondary hover:bg-inset hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed";
 const TAKE_TRIES = 3;
 const TAKE_RETRY_MS = 800;
 const NO_NAV: BrowserNav = { url: "", loading: false, canGoBack: false, canGoForward: false };

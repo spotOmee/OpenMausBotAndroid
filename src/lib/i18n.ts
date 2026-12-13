@@ -2,7 +2,7 @@ import { productName } from "@/lib/brand";
 import { en, loadLocalePack, localeChoices, localePacks, locales, type LocaleKey, type LocalePack } from "@/locales";
 
 export function resolveLocale(tag: string | undefined, available: ReadonlySet<string>): string {
-  if (!tag) return "en";
+  if (!tag || typeof tag !== "string") return "en";
   let candidate = tag.toLowerCase();
   while (candidate) {
     if (available.has(candidate)) return candidate;

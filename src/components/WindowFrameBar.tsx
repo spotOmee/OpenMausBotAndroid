@@ -16,7 +16,7 @@ import { UpdateIndicator } from "./UpdateIndicator";
 import { WindowPlaceTitle } from "./WindowPlaceTitle";
 
 /** A button in the frame's top bar: small, quiet, the bar's height and no more. */
-export const FRAME_BAR_BUTTON = "flex size-[22px] shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus";
+export const FRAME_BAR_BUTTON = "flex size-[22px] touch:size-9 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus";
 
 /** The bar's height, which main centres the traffic lights in (electron/window-chrome.mjs): an older app, which has no
  * tabs, keeps them where its 28px bar had them. */
@@ -51,7 +51,7 @@ export function WindowFrameBar({ notifications = false, sidebarUpdate = false, r
     <div
       data-window-frame-bar
       {...dragProps}
-      className={cn("ml-[calc(-1*var(--rail-beside,0px))] grid shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center bg-frame", tabsSupported ? "h-10" : "h-7")}
+      className={cn("ml-[calc(-1*var(--rail-beside,0px))] grid shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center bg-frame", tabsSupported ? "h-10" : "h-7 touch:h-10")}
     >
       {/* macOS: the traffic lights span 12-72px of the window, so the first button starts at 80px. */}
       <div data-frame-bar-start className={cn("flex min-w-0 items-center gap-0.5", mac ? "pl-20" : "pl-[calc(var(--rail-beside,0px)+8px)]")}>

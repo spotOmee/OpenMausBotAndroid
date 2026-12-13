@@ -4,6 +4,10 @@ import com.openmausbot.app.accessibility.OmbAccessibilityService
 import com.openmausbot.app.bridge.AndroidHostBridgeServer
 import com.openmausbot.app.runtime.AndroidRuntimeManager
 import com.openmausbot.app.runtime.RuntimeManifest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import java.nio.file.Files
@@ -90,5 +94,30 @@ class BridgeAndRuntimeTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun buildsTrustedApprovalRequestPayloads() {
+        val threadOpts = buildJsonObject {
+            put("threadId", JsonPrimitive("t-1"))
+            put("threadOnly", JsonPrimitive(true))
+            put("refreshPermissions", JsonPrimitive(true))
+        }
+        val req = AndroidHostBridgeServer.buildTrustedApprovalRequestJson("11111111-1111-4111-8111-111111111111", "bot-a", "ask", threadOpts)
+        assertEquals("approval-trusted-mode-set", req["type"]?.jsonPrimitive?.content)
+        assertEquals("bot-a", req["botId"]?.jsonPrimitive?.content)
+        assertEquals("ask", req["mode"]?.jsonPrimitive?.content)
+        assertEquals("t-1", req["threadId"]?.jsonPrimitive?.content)
+        assertEquals(true, req["threadOnly"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(true, req["refreshPermissions"]?.jsonPrimitive?.booleanOrNull)
+
+        val elevated = AndroidHostBridgeServer.buildTrustedApprovalRequestJson(
+            "22222222-2222-4222-8222-222222222222",
+            "bot-a",
+            "full",
+            buildJsonObject { put("allThreads", JsonPrimitive(true)) },
+        )
+        assertEquals("full", elevated["mode"]?.jsonPrimitive?.content)
+        assertEquals(true, elevated["allThreads"]?.jsonPrimitive?.booleanOrNull)
     }
 }
