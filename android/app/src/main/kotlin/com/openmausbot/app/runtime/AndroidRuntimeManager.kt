@@ -46,51 +46,11 @@ class AndroidRuntimeManager(private val context: Context) {
     fun serverLogFile(): File = File(logsDir, "android-server.log")
 
     fun trimServerLogIfNeeded(maxBytes: Long = 512L * 1024L, keepBytes: Int = 128 * 1024) {
-        val logFile = serverLogFile()
-        if (!logFile.isFile || logFile.length() <= maxBytes) return
-        runCatching {
-            val total = logFile.length()
-            val tail = RandomAccessFile(logFile, "r").use { raf ->
-                val start = (total - keepBytes).coerceAtLeast(0L)
-                raf.seek(start)
-                val buf = ByteArray((total - start).toInt())
-                raf.readFully(buf)
-                buf
-            }
-            val firstNewline = tail.indexOf('\n'.code.toByte())
-            val sliced = if (firstNewline in 0 until tail.size - 1) {
-                tail.copyOfRange(firstNewline + 1, tail.size)
-            } else tail
-            logFile.writeBytes(sliced)
-        }
+        trimLogFile(serverLogFile(), maxBytes, keepBytes)
     }
 
-    fun readRecentServerLog(fromOffset: Long = 0L, maxLines: Int = 24, maxChars: Int = 2200): String {
-        val logFile = serverLogFile()
-        if (!logFile.isFile) return ""
-        return runCatching {
-            val len = logFile.length()
-            val windowBytes = 64 * 1024L
-            val readStart = when {
-                fromOffset in 1 until len -> fromOffset.coerceAtLeast(len - windowBytes)
-                len > windowBytes -> len - windowBytes
-                else -> 0L
-            }
-            val chunk = RandomAccessFile(logFile, "r").use { raf ->
-                raf.seek(readStart)
-                val buf = ByteArray((len - readStart).toInt().coerceAtLeast(0))
-                raf.readFully(buf)
-                buf.toString(Charsets.UTF_8)
-            }
-            val lines = chunk.lineSequence()
-                .map { it.trimEnd() }
-                .filter { it.isNotBlank() }
-                .toList()
-                .takeLast(maxLines)
-            val joined = lines.joinToString("\n")
-            if (joined.length > maxChars) joined.takeLast(maxChars) else joined
-        }.getOrDefault("")
-    }
+    fun readRecentServerLog(fromOffset: Long = 0L, maxLines: Int = 24, maxChars: Int = 2200): String =
+        readLogTail(serverLogFile(), fromOffset, maxLines, maxChars)
 
     fun ensurePrepared(): RuntimeManifest {
         homeDir.mkdirs()
@@ -160,39 +120,25 @@ class AndroidRuntimeManager(private val context: Context) {
         bridgeUrl: String,
         bridgeToken: String,
         manifest: RuntimeManifest,
-    ): Map<String, String> {
-        val existingPath = System.getenv("PATH")?.takeIf { it.isNotBlank() } ?: "/system/bin:/vendor/bin"
-        return linkedMapOf(
-            "LD_LIBRARY_PATH" to nativeLibDir.absolutePath,
-            "PATH" to "${binDir.absolutePath}:$existingPath",
-            "HOME" to homeDir.absolutePath,
-            "OMB_DATA_DIR" to dataDir.absolutePath,
-            "TMPDIR" to tmpDir.absolutePath,
-            "SHELL" to "/system/bin/sh",
-            "OMB_PORT" to port.toString(),
-            "OMB_DESKTOP_PARENT" to "1",
-            "OMB_RESOURCES_PATH" to runtimeDir.absolutePath,
-            "OMB_STATIC_DIR" to staticDistDir.absolutePath,
-            "OMB_SERVER_COMPILE_CACHE" to compileCacheDir.absolutePath,
-            "OMB_APP_VERSION" to manifest.appVersion,
-            "OMB_ANDROID_BIN_DIR" to binDir.absolutePath,
-            "OMB_ANDROID_BRIDGE_URL" to bridgeUrl,
-            "OMB_ANDROID_BRIDGE_TOKEN" to bridgeToken,
-            "OMB_ANDROID_DNS_SERVERS" to activeDnsServers().joinToString(","),
-            "PROOT_NO_SECCOMP" to "1",
-        ).apply {
-            if (caCertFile.isFile) {
-                put("SSL_CERT_FILE", caCertFile.absolutePath)
-                put("NODE_EXTRA_CA_CERTS", caCertFile.absolutePath)
-            }
-            if (resvgBinary.exists()) {
-                put("OMB_RESVG_NODE_PATH", resvgBinary.absolutePath)
-            }
-            if (prootLoaderBinary.exists()) {
-                put("PROOT_LOADER", prootLoaderBinary.absolutePath)
-            }
-        }
-    }
+    ): Map<String, String> = buildServerEnvironment(
+        nativeLibPath = nativeLibDir.absolutePath,
+        binPath = binDir.absolutePath,
+        existingPath = System.getenv("PATH"),
+        homePath = homeDir.absolutePath,
+        dataPath = dataDir.absolutePath,
+        tmpPath = tmpDir.absolutePath,
+        port = port,
+        resourcesPath = runtimeDir.absolutePath,
+        staticDistPath = staticDistDir.absolutePath,
+        compileCachePath = compileCacheDir.absolutePath,
+        manifest = manifest,
+        bridgeUrl = bridgeUrl,
+        bridgeToken = bridgeToken,
+        dnsServers = activeDnsServers(),
+        caCertPath = caCertFile.takeIf { it.isFile }?.absolutePath,
+        resvgPath = resvgBinary.takeIf { it.exists() }?.absolutePath,
+        prootLoaderPath = prootLoaderBinary.takeIf { it.exists() }?.absolutePath,
+    )
 
     private fun ensureBinSymlink(name: String, target: File) {
         if (!target.exists()) return
@@ -224,6 +170,103 @@ class AndroidRuntimeManager(private val context: Context) {
         private val json = Json { ignoreUnknownKeys = true }
 
         fun defaultDnsServers(): List<String> = listOf("8.8.8.8", "1.1.1.1")
+
+        fun trimLogFile(logFile: File, maxBytes: Long = 512L * 1024L, keepBytes: Int = 128 * 1024) {
+            if (!logFile.isFile || logFile.length() <= maxBytes) return
+            runCatching {
+                val total = logFile.length()
+                val tail = RandomAccessFile(logFile, "r").use { raf ->
+                    val start = (total - keepBytes).coerceAtLeast(0L)
+                    raf.seek(start)
+                    val buf = ByteArray((total - start).toInt())
+                    raf.readFully(buf)
+                    buf
+                }
+                val firstNewline = tail.indexOf('\n'.code.toByte())
+                val sliced = if (firstNewline in 0 until tail.size - 1) {
+                    tail.copyOfRange(firstNewline + 1, tail.size)
+                } else tail
+                logFile.writeBytes(sliced)
+            }
+        }
+
+        fun readLogTail(logFile: File, fromOffset: Long = 0L, maxLines: Int = 24, maxChars: Int = 2200): String {
+            if (!logFile.isFile) return ""
+            return runCatching {
+                val len = logFile.length()
+                val windowBytes = 64 * 1024L
+                val readStart = when {
+                    fromOffset in 1 until len -> fromOffset.coerceAtLeast(len - windowBytes)
+                    len > windowBytes -> len - windowBytes
+                    else -> 0L
+                }
+                val chunk = RandomAccessFile(logFile, "r").use { raf ->
+                    raf.seek(readStart)
+                    val buf = ByteArray((len - readStart).toInt().coerceAtLeast(0))
+                    raf.readFully(buf)
+                    buf.toString(Charsets.UTF_8)
+                }
+                val lines = chunk.lineSequence()
+                    .map { it.trimEnd() }
+                    .filter { it.isNotBlank() }
+                    .toList()
+                    .takeLast(maxLines)
+                val joined = lines.joinToString("\n")
+                if (joined.length > maxChars) joined.takeLast(maxChars) else joined
+            }.getOrDefault("")
+        }
+
+        fun buildServerEnvironment(
+            nativeLibPath: String,
+            binPath: String,
+            existingPath: String?,
+            homePath: String,
+            dataPath: String,
+            tmpPath: String,
+            port: Int,
+            resourcesPath: String,
+            staticDistPath: String,
+            compileCachePath: String,
+            manifest: RuntimeManifest,
+            bridgeUrl: String,
+            bridgeToken: String,
+            dnsServers: List<String>,
+            caCertPath: String? = null,
+            resvgPath: String? = null,
+            prootLoaderPath: String? = null,
+        ): Map<String, String> {
+            val basePath = existingPath?.takeIf { it.isNotBlank() } ?: "/system/bin:/vendor/bin"
+            return linkedMapOf(
+                "LD_LIBRARY_PATH" to nativeLibPath,
+                "PATH" to "$binPath:$basePath",
+                "HOME" to homePath,
+                "OMB_DATA_DIR" to dataPath,
+                "TMPDIR" to tmpPath,
+                "SHELL" to "/system/bin/sh",
+                "OMB_PORT" to port.toString(),
+                "OMB_DESKTOP_PARENT" to "1",
+                "OMB_RESOURCES_PATH" to resourcesPath,
+                "OMB_STATIC_DIR" to staticDistPath,
+                "OMB_SERVER_COMPILE_CACHE" to compileCachePath,
+                "OMB_APP_VERSION" to manifest.appVersion,
+                "OMB_ANDROID_BIN_DIR" to binPath,
+                "OMB_ANDROID_BRIDGE_URL" to bridgeUrl,
+                "OMB_ANDROID_BRIDGE_TOKEN" to bridgeToken,
+                "OMB_ANDROID_DNS_SERVERS" to dnsServers.joinToString(","),
+                "PROOT_NO_SECCOMP" to "1",
+            ).apply {
+                if (!caCertPath.isNullOrBlank()) {
+                    put("SSL_CERT_FILE", caCertPath)
+                    put("NODE_EXTRA_CA_CERTS", caCertPath)
+                }
+                if (!resvgPath.isNullOrBlank()) {
+                    put("OMB_RESVG_NODE_PATH", resvgPath)
+                }
+                if (!prootLoaderPath.isNullOrBlank()) {
+                    put("PROOT_LOADER", prootLoaderPath)
+                }
+            }
+        }
 
         fun parseManifestJson(raw: String?, currentAbi: String): RuntimeManifest {
             if (raw.isNullOrBlank()) {

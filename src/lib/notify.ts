@@ -55,6 +55,7 @@ export function showNotification(
     ...(notificationSoundsEnabled() ? {} : { silent: true }),
   };
   const shownByPage = () => {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     new Notification(title, options).onclick = () => {
       window.focus();
       onOpen({ botId: frame.botId, threadId: frame.threadId });

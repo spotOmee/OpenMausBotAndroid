@@ -281,3 +281,30 @@ describe("notification titles", () => {
     }
   });
 });
+
+describe("on Android WebView without a Notification DOM constructor", () => {
+  it("routes alerts through window.ogb.desktopNotifications and tolerates refusal without throwing", async () => {
+    const show = vi.fn(async () => true);
+    vi.stubGlobal("Notification", undefined);
+    vi.stubGlobal("document", { hasFocus: () => false });
+    vi.stubGlobal("window", { focus: vi.fn(), ogb: { platform: "android", desktopNotifications: { show } } });
+
+    showNotification(frame, vi.fn(), "/api/attachments/face.png");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(show).toHaveBeenCalledWith({
+      title: frame.title,
+      body: frame.body,
+      tag: "openmausbot:bot-1",
+      silent: false,
+      picture: "/api/attachments/face.png",
+      botId: "bot-1",
+      threadId: "thread-1",
+    });
+
+    show.mockResolvedValueOnce(false);
+    showNotification(frame, vi.fn());
+    show.mockRejectedValueOnce(new Error("blocked"));
+    showNotification(frame, vi.fn());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+});

@@ -133,3 +133,27 @@ it("lets the report switch be used as soon as the device switch gets the browser
   expect(report.disabled).toBe(false);
   expect(report.getAttribute("aria-checked")).toBe("true");
 });
+
+it("renders device and report notification toggles on Android even when window.Notification is undefined", async () => {
+  vi.stubGlobal("Notification", undefined);
+  Object.assign(window, {
+    ogb: {
+      platform: "android",
+      desktopNotifications: {
+        status: async () => ({ state: "on", settings: true }),
+        openSettings: vi.fn(async () => true),
+      },
+    },
+  });
+  try {
+    await act(async () => root!.render(createElement(StrictMode, null, createElement("div", null, createElement(DeviceNotificationsRow), createElement(ReportNotificationsRow)))));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const [device, report] = container.querySelectorAll<HTMLButtonElement>('[role="switch"]');
+    expect(device.disabled).toBe(false);
+    expect(device.getAttribute("aria-checked")).toBe("true");
+    expect(report.disabled).toBe(false);
+    expect(report.getAttribute("aria-checked")).toBe("true");
+  } finally {
+    delete (window as { ogb?: unknown }).ogb;
+  }
+});

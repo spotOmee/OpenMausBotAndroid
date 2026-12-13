@@ -13,6 +13,8 @@ describe("Android host capabilities", () => {
     const caps = desktop.initialDesktopCapabilities();
     expect(caps.host.platform).toBe("android");
     expect(caps.host.label).toBe("Android");
+    expect(caps.windowChrome).toBe("win-caption");
+    expect(caps.windowFrame).toBe(true);
     expect(caps.dictation).toEqual({ available: true, engine: "android-speech", onDevice: true });
     expect(caps.screenPreview).toEqual({ available: true, interaction: "media-projection" });
     expect(localComputerSelectable({ capabilities: caps, providerSupportsLocal: true })).toBe(true);

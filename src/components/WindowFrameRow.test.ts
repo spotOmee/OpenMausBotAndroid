@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ platform: "darwin" as "darwin" | "win32" | "linux" }));
+const fixture = vi.hoisted(() => ({ platform: "darwin" as "darwin" | "win32" | "linux" | "android" }));
 vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   ...await importOriginal<typeof import("./DesktopCapabilities")>(),
   useDesktopCapabilities: () => ({ capabilities: { host: { platform: fixture.platform } }, ready: true }),
@@ -62,6 +62,15 @@ describe("Settings' switch for the window's frame", () => {
     await mount();
     expect(note()?.textContent, "a server's page can't restart the app: the note alone").toContain("Takes effect when");
     expect(note()?.querySelector("button")).toBeNull();
+  });
+
+  it("supports the Window frame toggle on Android without requiring a restart", async () => {
+    fixture.platform = "android";
+    await mount();
+    expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => { toggle()!.click(); await Promise.resolve(); });
+    expect(set).toHaveBeenCalledWith(false);
+    expect(note()).toBeNull();
   });
 
   it("is nowhere a window has its own title bar for good: Linux, a browser, or an older app", async () => {

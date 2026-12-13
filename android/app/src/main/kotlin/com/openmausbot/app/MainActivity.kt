@@ -45,6 +45,7 @@ import com.openmausbot.app.accessibility.OmbAccessibilityService
 import com.openmausbot.app.bridge.OgbWebViewBridge
 import com.openmausbot.app.screen.ScreenCaptureManager
 import com.openmausbot.app.service.OmbServerService
+import com.openmausbot.app.service.ScreenCaptureService
 import com.openmausbot.app.service.ServerBootStage
 import com.openmausbot.app.ui.QrScannerActivity
 import kotlinx.coroutines.CompletableDeferred
