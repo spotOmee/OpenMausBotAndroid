@@ -1076,7 +1076,7 @@ class OgbWebViewBridge(
             "  window.__ombDispatchLanguageChanged = (l) => { for (const f of langL) try { f(l); } catch {} };",
             "  window.__ombDispatchPointCapture = (v) => { for (const f of ptL) try { f({ kind: 'capture', value: v }); } catch {} };",
             "  window.__ombHandleAndroidBack = () => {",
-            "    const closeBtn = document.querySelector('[data-dialog-close], [aria-label="Close"], [data-drawer-backdrop]');",
+            "    const closeBtn = document.querySelector('[data-dialog-close], [aria-label=Close], [data-drawer-backdrop]');",
             "    if (closeBtn instanceof HTMLElement) { closeBtn.click(); return true; }",
             "    return false;",
             "  };",
