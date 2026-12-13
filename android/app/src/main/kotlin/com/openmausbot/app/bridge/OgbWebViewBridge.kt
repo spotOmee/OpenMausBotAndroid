@@ -1211,7 +1211,7 @@ class OgbWebViewBridge(
             "      set: (l) => { cachedLang = typeof l === 'string' && l.length ? l : null; return call('desktopLanguage.set', l); },",
             "      onChange: reg(langL),",
             "      shown: (l) => { void call('desktopLanguage.shown', l); }",
-            "    }"
+            "    }",
             "  };",
             "  const REMOTE_SAFE = new Set(['platform', 'app', 'getCapabilities', 'onCapabilitiesChanged', 'applySkin', 'setUnreadCount', 'permStatus', 'workspaces', 'rail', 'desktopNotices', 'desktopNotifications', 'desktopAnalytics', 'desktopLanguage', 'updatesConsent', 'windowControls', 'onOpenAppSettings', 'windowFrame']);",
             "  window.ogb = isLocalPage ? full : Object.fromEntries(Object.entries(full).filter(([k]) => REMOTE_SAFE.has(k)));",

@@ -661,22 +661,15 @@ class MainActivity : ComponentActivity() {
             webView.removeCallbacks(bootWatchdogRunnable)
             bootSpinner.visibility = View.GONE
             bootLabel.text = "Unable to open OpenMausBot dashboard"
-            val webEvents = synchronized(recentWebErrors) { recentWebErrors.joinToString("
-") }
+            val webEvents = synchronized(recentWebErrors) { recentWebErrors.joinToString("\n") }
             val srvTail = runCatching { appServerTail() }.getOrDefault("")
             val combined = buildString {
                 append(message)
                 if (webEvents.isNotBlank()) {
-                    append("
-
-Web events:
-").append(webEvents)
+                    append("\n\nWeb events:\n").append(webEvents)
                 }
                 if (srvTail.isNotBlank()) {
-                    append("
-
-Server tail:
-").append(srvTail)
+                    append("\n\nServer tail:\n").append(srvTail)
                 }
             }
             bootLogText.text = combined
