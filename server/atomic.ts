@@ -14,6 +14,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { constants as fsConstants, copyFile, link } from "node:fs/promises";
 
 import { timeBlocking } from "./perf/loop-stalls.ts";
 
@@ -145,5 +146,43 @@ export class OwnedFile {
     }
     this.last = text;
     return true;
+  }
+}
+
+const isAndroidHardlinkDenial = (error: unknown): boolean => {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return process.platform === "android" && (code === "EACCES" || code === "EPERM");
+};
+
+/** Links `candidate` to `target`, falling back to `wx` exclusive write on Android when SELinux denies link(2). Returns false on `EEXIST`. */
+export function publishExclusiveFileSync(
+  candidate: string,
+  target: string,
+  contents: string | Uint8Array,
+  mode = 0o600,
+): boolean {
+  try {
+    linkSync(candidate, target);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "EEXIST") return false;
+    if (!isAndroidHardlinkDenial(error)) throw error;
+    try {
+      writeFileSync(target, contents, { flag: "wx", mode, flush: true });
+      return true;
+    } catch (fallbackError) {
+      if ((fallbackError as NodeJS.ErrnoException)?.code === "EEXIST") return false;
+      throw fallbackError;
+    }
+  }
+}
+
+/** Publishes an existing staged file at a new target path exclusively, falling back to `COPYFILE_EXCL` on Android EACCES/EPERM. */
+export async function placeNewExclusive(sourcePath: string, targetPath: string): Promise<void> {
+  try {
+    await link(sourcePath, targetPath);
+  } catch (error) {
+    if (!isAndroidHardlinkDenial(error)) throw error;
+    await copyFile(sourcePath, targetPath, fsConstants.COPYFILE_EXCL);
   }
 }

@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   createReadStream,
-  linkSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -10,7 +9,8 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { link, open, readFile, stat, unlink } from "node:fs/promises";
+import { open, readFile, stat, unlink } from "node:fs/promises";
+import { placeNewExclusive, publishExclusiveFileSync } from "./atomic.ts";
 import type { ReadStream } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { FILE_MAX_BYTES, PREVIEW_MAX_BYTES } from "../shared/upload-limits.ts";
@@ -546,7 +546,7 @@ export async function saveFile(
       closed = true;
       try {
         const accountingVersion = attachmentAccountingVersion;
-        await link(partialPath, path);
+        await placeNewExclusive(partialPath, path);
         addCommittedBytes(bytes, accountingVersion);
         await unlink(partialPath);
       } catch (error) {
@@ -616,7 +616,7 @@ export async function saveNamedAttachment(name: string, chunks: AsyncIterable<Ui
     await file.close();
     file = undefined;
     const accountingVersion = attachmentAccountingVersion;
-    try { await link(partialPath, path); }
+    try { await placeNewExclusive(partialPath, path); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") return { stored: false };
       throw error;
@@ -661,11 +661,9 @@ export function saveImage(bytes: Buffer, mime: string, requestedUploadId?: strin
   let partialCleanupFailed = false;
   try {
     writeFileSync(partialPath, bytes, { mode: 0o600, flag: "wx" });
-    try {
-      linkSync(partialPath, path);
+    if (publishExclusiveFileSync(partialPath, path, bytes, 0o600)) {
       addCommittedBytes(bytes.byteLength);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    } else {
       const saved = readFileSync(path);
       if (!saved.equals(bytes)) {
         throw statusError(409, "uploadId was already used for different image bytes");
@@ -716,11 +714,9 @@ export function saveAudio(bytes: Buffer, mime: string): SavedAttachment {
   let partialCleanupFailed = false;
   try {
     writeFileSync(partialPath, bytes, { mode: 0o600, flag: "wx" });
-    try {
-      linkSync(partialPath, path);
+    if (publishExclusiveFileSync(partialPath, path, bytes, 0o600)) {
       addCommittedBytes(bytes.byteLength);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    } else {
       const saved = readFileSync(path);
       if (!saved.equals(bytes)) {
         throw Object.assign(new Error("audio destination already exists with different bytes"), { status: 409 });

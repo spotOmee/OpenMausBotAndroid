@@ -1,8 +1,23 @@
 // The desktop bundle served from OMB_STATIC_DIR: content types, cache rules and the SPA fallback.
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { extname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ENTRY_PAGES } from "../shared/entry-pages.ts";
+
+/** Resolves the frontend static bundle folder, falling back to bundled runtime/dist beside dist-server when unset. */
+export function resolveStaticDir(env: NodeJS.ProcessEnv = process.env, serverDir = dirname(fileURLToPath(import.meta.url))): string | null {
+  const configured = env.OMB_STATIC_DIR?.trim();
+  if (configured) return configured;
+  const candidates = [
+    env.OMB_RESOURCES_PATH ? join(env.OMB_RESOURCES_PATH, "dist") : null,
+    resolve(serverDir, "..", "dist"),
+  ].filter((candidate): candidate is string => Boolean(candidate));
+  for (const dir of candidates) {
+    if (existsSync(join(dir, "index.html"))) return dir;
+  }
+  return null;
+}
 
 const MIME: Record<string, string> = {
   ".html": "text/html",

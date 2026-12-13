@@ -5,7 +5,8 @@
 // a file it has: a file there that is not the one the move put there is a conflict, and the sender keeps both.
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, type Stats } from "node:fs";
-import { link, lstat, mkdir, open, readdir, rename, stat, unlink } from "node:fs/promises";
+import { copyFile, lstat, mkdir, open, readdir, rename, stat, unlink } from "node:fs/promises";
+import { placeNewExclusive } from "./atomic.ts";
 import { statfsSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { dirname, join } from "node:path";
@@ -215,19 +216,22 @@ async function takePart(deps: MoveFilesDeps, req: IncomingMessage, query: z.infe
   // The bot is coming back: the file it kept here is older than the one that arrives, which takes its place; the kept one
   // is set aside under the data folder, never deleted.
   if (there && returning !== null && await setAside(deps.dataDir, path, `${botId}-${returning}`)) {
-    await link(partial, target);
+    await placeNewExclusive(partial, target);
     await unlink(partial).catch(() => {});
     return { status: 201, body: { stored: true, setAside: true } };
   }
   if (mode === "replace" && there && expect && await sha256Of(target) === expect) {
     const placed = join(staging(deps.dataDir), `${randomUUID()}.placing`);
-    await link(partial, placed);
+    await placeNewExclusive(partial, placed).catch(async (error) => {
+      if (process.platform !== "android") throw error;
+      await copyFile(partial, placed);
+    });
     await rename(placed, target);
     await unlink(partial).catch(() => {});
     return { status: 201, body: { stored: true } };
   }
   if (there) return { status: 409, body: { conflict: true } };
-  try { await link(partial, target); }
+  try { await placeNewExclusive(partial, target); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") return { status: 409, body: { conflict: true } };
     throw error;

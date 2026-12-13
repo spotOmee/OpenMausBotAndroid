@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { writeFileAtomic } from "./atomic.ts";
+import { publishExclusiveFileSync, writeFileAtomic } from "./atomic.ts";
 import { DATA_DIR } from "./config.ts";
 
 const FILE = join(DATA_DIR, "box-create-requests.json");
@@ -215,17 +215,16 @@ function unlinkCandidate(path: string): void {
 
 function publishReaper(path: string, owner: JournalReaperOwner): boolean {
   const candidate = `${path}.candidate-${owner.pid}-${owner.token}`;
+  const payload = `${JSON.stringify(owner)}\n`;
   try {
-    writeFileSync(candidate, `${JSON.stringify(owner)}\n`, { flag: "wx", mode: 0o600, flush: true });
+    writeFileSync(candidate, payload, { flag: "wx", mode: 0o600, flush: true });
   } catch (error) {
     throw recoveryStateError("stale-lock recovery candidate is unavailable", error);
   }
   try {
     try {
-      linkSync(candidate, path);
-      return true;
+      return publishExclusiveFileSync(candidate, path, payload, 0o600);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === "EEXIST") return false;
       throw recoveryStateError("stale-lock recovery is unavailable", error);
     }
   } finally {
@@ -289,8 +288,9 @@ function acquireJournalLock(): JournalLockOwner {
   };
   // Fully written before link(2) publishes it, so a crash never leaves an ownerless lock (unlike open-then-write).
   const candidate = `${LOCK_FILE}.candidate-${owner.pid}-${owner.token}`;
+  const payload = `${JSON.stringify(owner)}\n`;
   try {
-    writeFileSync(candidate, `${JSON.stringify(owner)}\n`, { flag: "wx", mode: 0o600, flush: true });
+    writeFileSync(candidate, payload, { flag: "wx", mode: 0o600, flush: true });
   } catch (error) {
     throw recoveryStateError("lock candidate is unavailable", error);
   }
@@ -299,12 +299,9 @@ function acquireJournalLock(): JournalLockOwner {
   try {
     for (;;) {
       try {
-        linkSync(candidate, LOCK_FILE);
-        return owner;
+        if (publishExclusiveFileSync(candidate, LOCK_FILE, payload, 0o600)) return owner;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") {
-          throw recoveryStateError("lock could not be acquired", error);
-        }
+        throw recoveryStateError("lock could not be acquired", error);
       }
 
       const current = readLockOwner();

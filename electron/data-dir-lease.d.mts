@@ -55,3 +55,10 @@ export type DataDirLeaseHolder =
   | { state: "alive" | "dead" | "other-machine"; path: string; pid: number; host: string; createdAt: number };
 
 export declare function describeDataDirLease(dataDir: string): DataDirLeaseHolder;
+
+export declare function publishExclusiveRecord(
+  candidatePath: string,
+  targetPath: string,
+  payload: string | Uint8Array,
+  options?: { platform?: NodeJS.Platform; link?: (from: string, to: string) => void; write?: (path: string, data: string | Uint8Array, options: { flag: string; mode: number; flush: boolean }) => void },
+): boolean;

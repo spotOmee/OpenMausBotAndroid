@@ -500,19 +500,41 @@ function unlinkExact(path, message) {
   }
 }
 
+/** Publishes a record once exclusively (`link(2)` when allowed, or Android `O_CREAT|O_EXCL` when SELinux denies hardlinks). */
+export function publishExclusiveRecord(candidatePath, targetPath, payload, options = {}) {
+  const platform = options.platform ?? process.platform;
+  const link = options.link ?? linkSync;
+  const write = options.write ?? writeFileSync;
+  try {
+    link(candidatePath, targetPath);
+    return true;
+  } catch (error) {
+    if (error?.code === "EEXIST") return false;
+    if (platform === "android" && (error?.code === "EPERM" || error?.code === "EACCES")) {
+      try {
+        write(targetPath, payload, { flag: "wx", mode: 0o600, flush: true });
+        return true;
+      } catch (fallbackError) {
+        if (fallbackError?.code === "EEXIST") return false;
+        throw fallbackError;
+      }
+    }
+    throw error;
+  }
+}
+
 function publishRecord(path, record, prepareMessage, acquireMessage) {
   const candidatePath = `${path}.candidate-${record.pid}-${record.token}`;
+  const payload = `${JSON.stringify(record)}\n`;
   try {
-    writeFileSync(candidatePath, `${JSON.stringify(record)}\n`, { flag: "wx", mode: 0o600, flush: true });
+    writeFileSync(candidatePath, payload, { flag: "wx", mode: 0o600, flush: true });
   } catch (error) {
     throw leaseError(prepareMessage, error);
   }
   try {
     try {
-      linkSync(candidatePath, path);
-      return true;
+      return publishExclusiveRecord(candidatePath, path, payload);
     } catch (error) {
-      if (error?.code === "EEXIST") return false;
       throw leaseError(acquireMessage, error);
     }
   } finally {
@@ -690,8 +712,9 @@ function acquireDataDirLeaseInternal(dataDir, options = {}) {
     machine: machineId(),
   };
   const candidatePath = `${leasePath}.candidate-${owner.pid}-${owner.token}`;
+  const leasePayload = `${JSON.stringify(owner)}\n`;
   try {
-    writeFileSync(candidatePath, `${JSON.stringify(owner)}\n`, { flag: "wx", mode: 0o600, flush: true });
+    writeFileSync(candidatePath, leasePayload, { flag: "wx", mode: 0o600, flush: true });
   } catch (error) {
     throw leaseError("OpenMausBot cannot prepare its data-directory lease.", error);
   }
@@ -700,13 +723,12 @@ function acquireDataDirLeaseInternal(dataDir, options = {}) {
   try {
     for (;;) {
       try {
-        linkSync(candidatePath, leasePath);
-        acquired = true;
-        break;
-      } catch (error) {
-        if (error?.code !== "EEXIST") {
-          throw leaseError("OpenMausBot cannot acquire its data-directory lease.", error);
+        if (publishExclusiveRecord(candidatePath, leasePath, leasePayload)) {
+          acquired = true;
+          break;
         }
+      } catch (error) {
+        throw leaseError("OpenMausBot cannot acquire its data-directory lease.", error);
       }
 
       const current = readOwner(leasePath);
