@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.UUID
 
 @Suppress("DEPRECATION")
 class AndroidKeystoreVault(context: Context) {
@@ -46,6 +47,14 @@ class AndroidKeystoreVault(context: Context) {
 
     fun getAnalyticsEnabled(): Boolean = prefs.getBoolean(KEY_ANALYTICS, true)
     fun setAnalyticsEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_ANALYTICS, enabled).apply() }
+
+    fun getOrCreateInstallId(): String {
+        val existing = prefs.getString(KEY_INSTALL_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_INSTALL_ID, created).apply()
+        return created
+    }
 
     fun getLanguage(): String? = prefs.getString(KEY_LANGUAGE, null)
     fun setLanguage(lang: String?) {
@@ -111,6 +120,7 @@ class AndroidKeystoreVault(context: Context) {
         private const val KEY_ALWAYS_ON = "always_on"
         private const val KEY_KEEP_AWAKE = "keep_awake"
         private const val KEY_ANALYTICS = "analytics"
+        private const val KEY_INSTALL_ID = "install_id"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_WINDOW_FRAME = "window_frame"
         private const val KEY_RAIL_HIDDEN = "rail_hidden"

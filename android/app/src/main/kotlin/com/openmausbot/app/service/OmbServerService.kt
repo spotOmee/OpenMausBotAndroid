@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import com.openmausbot.app.MainActivity
 import com.openmausbot.app.OmbApplication
@@ -26,8 +27,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,6 +40,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 enum class ServerBootStage { PREPARING, STARTING, READY, ERROR, STOPPED }
@@ -190,6 +196,7 @@ class OmbServerService : Service() {
                 if (healthy) {
                     failures = 0
                     hydrateVaultCredentials(app.serverPort, app.desktopMutationToken)
+                    ensureWebViewOwnerCookie(app.serverPort, app.desktopMutationToken)
                     val readyDetail = "Running on 127.0.0.1:${app.serverPort}"
                     state.value = ServerBootState(ServerBootStage.READY, readyDetail, app.serverPort)
                     updateNotification(if (unreadBadge > 0) "$readyDetail · $unreadBadge unread" else readyDetail)
@@ -274,6 +281,89 @@ class OmbServerService : Service() {
                 .put(payload.toRequestBody("application/json".toMediaType()))
                 .build()
             http.newCall(req).execute().close()
+        }
+    }
+
+    private fun ensureWebViewOwnerCookie(port: Int, mutationToken: String) {
+        val origin = "http://127.0.0.1:$port"
+        val existingCookie = OmbApplication.instance.webViewOwnerCookie
+        if (!existingCookie.isNullOrBlank()) {
+            val stillValid = runCatching {
+                val check = Request.Builder()
+                    .url("$origin/api/auth/session")
+                    .header("Cookie", existingCookie)
+                    .get()
+                    .build()
+                http.newCall(check).execute().use { resp ->
+                    resp.isSuccessful && (resp.body?.string()?.contains("\"kind\":\"session\"") == true)
+                }
+            }.getOrDefault(false)
+            if (stillValid) {
+                syncCookieToWebView(origin, listOf(existingCookie))
+                return
+            }
+        }
+
+        repeat(2) { attempt ->
+            val ok = runCatching {
+                val pairingBody = buildJsonObject {
+                    put("label", JsonPrimitive("OpenMausBot Android"))
+                    put("scopes", buildJsonArray {
+                        add(JsonPrimitive("admin"))
+                        add(JsonPrimitive("client"))
+                    })
+                }.toString()
+                val pairingReq = Request.Builder()
+                    .url("$origin/api/auth/pairing")
+                    .header("X-OpenMausBot-Desktop-Owner", mutationToken)
+                    .post(pairingBody.toRequestBody("application/json".toMediaType()))
+                    .build()
+                val code = http.newCall(pairingReq).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) error("pairing code ${resp.code}: $raw")
+                    Json.parseToJsonElement(raw).jsonObject["code"]?.jsonPrimitive?.content
+                        ?: error("missing pairing code")
+                }
+
+                val pairBody = buildJsonObject {
+                    put("code", JsonPrimitive(code))
+                    put("label", JsonPrimitive("OpenMausBot Android"))
+                    put("cookie", JsonPrimitive(true))
+                    put("attemptId", JsonPrimitive(UUID.randomUUID().toString()))
+                }.toString()
+                val pairReq = Request.Builder()
+                    .url("$origin/api/auth/pair")
+                    .post(pairBody.toRequestBody("application/json".toMediaType()))
+                    .build()
+                http.newCall(pairReq).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) error("pair ${resp.code}: $raw")
+                    val setCookies = resp.headers("Set-Cookie")
+                    if (setCookies.isEmpty()) error("missing Set-Cookie header")
+                    val cookiePair = (setCookies.firstOrNull { it.startsWith("omb_session=") } ?: setCookies.first())
+                        .substringBefore(";")
+                        .trim()
+                    if (cookiePair.isBlank()) error("empty session cookie")
+                    OmbApplication.instance.webViewOwnerCookie = cookiePair
+                    syncCookieToWebView(origin, setCookies)
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to mint WebView owner cookie (attempt ${attempt + 1}): ${err.message}")
+            }.isSuccess
+            if (ok) return
+        }
+    }
+
+    private fun syncCookieToWebView(origin: String, setCookieHeaders: List<String>) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            for (header in setCookieHeaders) {
+                cm.setCookie(origin, header)
+            }
+            cm.flush()
+        }.onFailure { err ->
+            Log.w(TAG, "CookieManager sync failed: ${err.message}")
         }
     }
 

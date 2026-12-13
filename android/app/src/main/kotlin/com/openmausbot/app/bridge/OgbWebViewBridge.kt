@@ -36,6 +36,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -153,6 +154,25 @@ class OgbWebViewBridge(
     }
 
     @JavascriptInterface
+    fun getLanguageChoiceSync(): String? = app.keystoreVault.getLanguage()
+
+    @JavascriptInterface
+    fun getAnalyticsEnabledSync(): Boolean = app.keystoreVault.getAnalyticsEnabled()
+
+    @JavascriptInterface
+    fun getAnalyticsIdSync(): String = app.keystoreVault.getOrCreateInstallId()
+
+    @JavascriptInterface
+    fun reportPageReady() {
+        activity.markWebViewRendered()
+    }
+
+    @JavascriptInterface
+    fun reportPageError(message: String) {
+        activity.showWebBootError(message)
+    }
+
+    @JavascriptInterface
     fun invoke(callId: String, method: String, argsJson: String) {
         ioScope.launch {
             val args = runCatching { Json.parseToJsonElement(argsJson) }.getOrNull()
@@ -261,13 +281,25 @@ class OgbWebViewBridge(
             }
             "updatesConsent.state" -> {
                 val raw = app.keystoreVault.getUpdatesConsentJson()
-                raw ?: buildJsonObject { put("status", JsonPrimitive("unasked")) }.toString()
+                val obj = runCatching { raw?.let { Json.parseToJsonElement(it).jsonObject } }.getOrNull()
+                buildJsonObject {
+                    put("available", JsonPrimitive(false))
+                    put("due", JsonPrimitive(false))
+                    put("signedIn", JsonPrimitive(false))
+                    put("status", JsonPrimitive(obj?.get("status")?.jsonPrimitive?.contentOrNull ?: "unasked"))
+                    obj?.get("email")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                        put("email", JsonPrimitive(it))
+                    }
+                }.toString()
             }
             "updatesConsent.choose" -> {
                 val obj = first as? JsonObject
-                val status = obj?.get("status")?.jsonPrimitive?.content ?: "declined"
-                val email = obj?.get("email")?.jsonPrimitive?.content
+                val status = obj?.get("status")?.jsonPrimitive?.contentOrNull ?: "declined"
+                val email = obj?.get("email")?.jsonPrimitive?.contentOrNull
                 val saved = buildJsonObject {
+                    put("available", JsonPrimitive(false))
+                    put("due", JsonPrimitive(false))
+                    put("signedIn", JsonPrimitive(false))
                     put("status", JsonPrimitive(status))
                     if (!email.isNullOrBlank()) put("email", JsonPrimitive(email))
                 }.toString()
@@ -603,12 +635,25 @@ class OgbWebViewBridge(
                 app.keystoreVault.setAnalyticsEnabled(first?.jsonPrimitive?.booleanOrNull ?: true)
                 "null"
             }
+            "desktopAnalytics.id" -> {
+                requireLocalPage(isLocal, method)
+                JSONObject.quote(app.keystoreVault.getOrCreateInstallId())
+            }
             "desktopLanguage.choice" -> app.keystoreVault.getLanguage()?.let { JSONObject.quote(it) } ?: "null"
             "desktopLanguage.set" -> {
                 val lang = first?.jsonPrimitive?.content
                 app.keystoreVault.setLanguage(lang)
                 emitToJs("__ombDispatchLanguageChanged", JSONObject.quote(lang.orEmpty()))
                 "null"
+            }
+            "desktopLanguage.shown" -> "null"
+            "desktopNotices.shown" -> "false"
+            "approvals.setMode" -> {
+                requireLocalPage(isLocal, method)
+                val botId = arr?.getOrNull(0)?.jsonPrimitive?.contentOrNull.orEmpty()
+                val mode = arr?.getOrNull(1)?.jsonPrimitive?.contentOrNull.orEmpty()
+                val options = arr?.getOrNull(2) as? JsonObject
+                app.bridgeServer.requestTrustedApprovalMode(botId, mode, options).toString()
             }
             else -> "null"
         }
@@ -1048,6 +1093,21 @@ class OgbWebViewBridge(
         val lines = listOf(
             "(() => {",
             "  if (window.ogb && window.ogb.platform === 'android') return;",
+            "  if (!window.__ombBootErrorGuard) {",
+            "    window.__ombBootErrorGuard = true;",
+            "    const reportUnmounted = (reason) => {",
+            "      try {",
+            "        const r = typeof document !== 'undefined' ? document.getElementById('root') : null;",
+            "        if (!r || r.childElementCount === 0) {",
+            "          const msg = reason instanceof Error ? (reason.stack || reason.message) : String(reason || 'Boot error');",
+            "          window.__ombAndroid && window.__ombAndroid.reportPageError && window.__ombAndroid.reportPageError(msg);",
+            "        }",
+            "      } catch {}",
+            "    };",
+            "    window.addEventListener('error', (ev) => reportUnmounted(ev && (ev.error || ev.message)));",
+            "    window.addEventListener('unhandledrejection', (ev) => reportUnmounted(ev && ev.reason));",
+            "  }",
+            "  let cachedLang, cachedAnalytics;",
             "  const localOrigin = $localOrig;",
             "  const isLocalPage = typeof location !== 'undefined' && location.origin === localOrigin;",
             "  const pending = new Map(); let seq = 0;",
@@ -1073,7 +1133,7 @@ class OgbWebViewBridge(
             "  window.__ombDispatchNotificationOpen = (t) => { if (!notifL.size) { pendingNotif = t; return; } for (const f of notifL) try { f(t); } catch {} };",
             "  window.__ombDispatchWorkspacesChanged = () => { for (const f of wsL) try { f(); } catch {} };",
             "  window.__ombDispatchDesktopViewerState = (s) => { for (const f of viewL) try { f(s); } catch {} };",
-            "  window.__ombDispatchLanguageChanged = (l) => { for (const f of langL) try { f(l); } catch {} };",
+            "  window.__ombDispatchLanguageChanged = (l) => { cachedLang = typeof l === 'string' && l.length ? l : null; for (const f of langL) try { f(l); } catch {} };",
             "  window.__ombDispatchPointCapture = (v) => { for (const f of ptL) try { f({ kind: 'capture', value: v }); } catch {} };",
             "  window.__ombHandleAndroidBack = () => {",
             "    const closeBtn = document.querySelector('[data-dialog-close], [aria-label=Close], [data-drawer-backdrop]');",
@@ -1138,8 +1198,20 @@ class OgbWebViewBridge(
             "    openAtLogin: { state: () => call('openAtLogin.state'), set: (o) => call('openAtLogin.set', o) },",
             "    routines: { wakeState: () => call('routines.wakeState'), keepAwake: (o) => call('routines.keepAwake', o) },",
             "    desktopProfile: { systemName: () => call('desktopProfile.systemName') },",
-            "    desktopAnalytics: { enabled: () => call('desktopAnalytics.enabled'), set: (o) => call('desktopAnalytics.set', o) },",
-            "    desktopLanguage: { choice: () => call('desktopLanguage.choice'), set: (l) => call('desktopLanguage.set', l), onChange: reg(langL) }",
+            "    approvals: { setMode: (botId, mode, options) => call('approvals.setMode', botId, mode, options || {}) },",
+            "    desktopAnalytics: {",
+            "      enabled: () => { if (cachedAnalytics !== undefined) return cachedAnalytics; try { const v = window.__ombAndroid.getAnalyticsEnabledSync(); cachedAnalytics = typeof v === 'boolean' ? v : null; return cachedAnalytics; } catch { return null; } },",
+            "      ...(isLocalPage ? {",
+            "        set: (o) => { cachedAnalytics = o === true; return call('desktopAnalytics.set', cachedAnalytics); },",
+            "        id: () => { try { const v = window.__ombAndroid.getAnalyticsIdSync(); return typeof v === 'string' && v.length ? v : null; } catch { return null; } }",
+            "      } : {})",
+            "    },",
+            "    desktopLanguage: {",
+            "      choice: () => { if (cachedLang !== undefined) return cachedLang; try { const v = window.__ombAndroid.getLanguageChoiceSync(); cachedLang = typeof v === 'string' && v.length ? v : null; return cachedLang; } catch { return null; } },",
+            "      set: (l) => { cachedLang = typeof l === 'string' && l.length ? l : null; return call('desktopLanguage.set', l); },",
+            "      onChange: reg(langL),",
+            "      shown: (l) => { void call('desktopLanguage.shown', l); }",
+            "    }"
             "  };",
             "  const REMOTE_SAFE = new Set(['platform', 'app', 'getCapabilities', 'onCapabilitiesChanged', 'applySkin', 'setUnreadCount', 'permStatus', 'workspaces', 'rail', 'desktopNotices', 'desktopNotifications', 'desktopAnalytics', 'desktopLanguage', 'updatesConsent', 'windowControls', 'onOpenAppSettings', 'windowFrame']);",
             "  window.ogb = isLocalPage ? full : Object.fromEntries(Object.entries(full).filter(([k]) => REMOTE_SAFE.has(k)));",

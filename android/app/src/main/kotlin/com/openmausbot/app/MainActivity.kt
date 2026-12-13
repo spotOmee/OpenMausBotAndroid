@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -16,7 +17,10 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceResponse
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -73,6 +77,13 @@ class MainActivity : ComponentActivity() {
 
     private var scriptHandler: ScriptHandler? = null
     private var loadedServer = false
+    @Volatile private var pageRendered = false
+    private val recentWebErrors = ArrayDeque<String>(24)
+    private val bootWatchdogRunnable = Runnable {
+        if (!pageRendered && OmbServerService.state.value.stage == ServerBootStage.READY) {
+            checkRootMountedAndReveal(attempt = 4)
+        }
+    }
     private var activeViewerContextId: String? = null
     private var viewerOpen = false
     @Volatile var isWindowMaximized: Boolean = false
@@ -151,6 +162,9 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -159,6 +173,10 @@ class MainActivity : ComponentActivity() {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(webView, true)
         }
         bridge = OgbWebViewBridge(this, webView)
         webView.addJavascriptInterface(bridge, "__ombAndroid")
@@ -175,6 +193,26 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 if (url != null && isAllowedAppUrl(url)) {
                     view.evaluateJavascript(bridge.buildDocumentStartScript(), null)
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (!pageRendered && url != null && url != "about:blank") {
+                    view?.postDelayed({
+                        if (!pageRendered) checkRootMountedAndReveal(attempt = 0)
+                    }, 250L)
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?,
+            ) {
+                val status = errorResponse?.statusCode ?: return
+                val u = request?.url?.toString().orEmpty()
+                if (status >= 500 || (request?.isForMainFrame == true && status >= 400)) {
+                    recordWebError("HTTP $status $u")
                 }
             }
 
@@ -204,6 +242,13 @@ class MainActivity : ComponentActivity() {
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (consoleMessage != null && consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    recordWebError("JS[${consoleMessage.lineNumber()}]: ${consoleMessage.message()}")
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
+
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
@@ -270,14 +315,22 @@ class MainActivity : ComponentActivity() {
                 bootLabel.text = st.detail
                 when (st.stage) {
                     ServerBootStage.READY -> {
-                        bootSpinner.visibility = View.VISIBLE
-                        bootLogScroll.visibility = View.GONE
-                        bootActionsRow.visibility = View.GONE
-                        bootOverlay.visibility = View.GONE
                         refreshDocumentStartScripts()
                         if (!loadedServer) {
                             loadedServer = true
-                            webView.loadUrl(initialWorkspaceUrl())
+                            pageRendered = false
+                            val targetUrl = initialWorkspaceUrl()
+                            syncOwnerCookieForUrl(targetUrl)
+                            bootSpinner.visibility = View.VISIBLE
+                            bootLabel.text = "Loading dashboard..."
+                            bootLogScroll.visibility = View.GONE
+                            bootActionsRow.visibility = View.GONE
+                            bootOverlay.visibility = View.VISIBLE
+                            webView.removeCallbacks(bootWatchdogRunnable)
+                            webView.postDelayed(bootWatchdogRunnable, 12_000L)
+                            webView.loadUrl(targetUrl)
+                        } else if (pageRendered) {
+                            bootOverlay.visibility = View.GONE
                         }
                     }
                     ServerBootStage.ERROR -> {
@@ -336,16 +389,36 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.parseColor("#1B1F27"))
             addView(bootLogText, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
+        val btnMinHeight = (48 * density).roundToInt()
+        val btnHPad = (18 * density).roundToInt()
         val retryBtn = Button(this).apply {
             text = "Retry Now"
+            minimumHeight = btnMinHeight
+            setPadding(btnHPad, (10 * density).roundToInt(), btnHPad, (10 * density).roundToInt())
             setOnClickListener {
                 bootSpinner.visibility = View.VISIBLE
-                bootLabel.text = "Retrying server startup..."
-                OmbServerService.retry(this@MainActivity)
+                bootLogScroll.visibility = View.GONE
+                bootActionsRow.visibility = View.GONE
+                bootLabel.text = "Retrying startup..."
+                if (OmbServerService.state.value.stage == ServerBootStage.READY) {
+                    pageRendered = false
+                    loadedServer = true
+                    val targetUrl = initialWorkspaceUrl()
+                    syncOwnerCookieForUrl(targetUrl)
+                    refreshDocumentStartScripts()
+                    webView.removeCallbacks(bootWatchdogRunnable)
+                    webView.postDelayed(bootWatchdogRunnable, 12_000L)
+                    webView.loadUrl(targetUrl)
+                } else {
+                    loadedServer = false
+                    OmbServerService.retry(this@MainActivity)
+                }
             }
         }
         val exportBtn = Button(this).apply {
             text = "Share Log"
+            minimumHeight = btnMinHeight
+            setPadding(btnHPad, (10 * density).roundToInt(), btnHPad, (10 * density).roundToInt())
             setOnClickListener { bridge.exportDiagnosticsSync() }
         }
         bootActionsRow = LinearLayout(this).apply {
@@ -353,7 +426,9 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             visibility = View.GONE
             setPadding(0, (14 * density).roundToInt(), 0, 0)
-            addView(retryBtn)
+            addView(retryBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (12 * density).roundToInt()
+            })
             addView(exportBtn)
         }
         layout.addView(bootSpinner)
@@ -379,6 +454,8 @@ class MainActivity : ComponentActivity() {
         }
         val closeBtn = Button(this).apply {
             text = "Close"
+            minimumHeight = (48 * density).roundToInt()
+            setPadding((16 * density).roundToInt(), (8 * density).roundToInt(), (16 * density).roundToInt(), (8 * density).roundToInt())
             setOnClickListener { closeDesktopViewer(activeViewerContextId) }
         }
         header.addView(viewerTitle)
@@ -535,9 +612,96 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun recordWebError(line: String) {
+        synchronized(recentWebErrors) {
+            if (recentWebErrors.size >= 24) recentWebErrors.removeFirst()
+            recentWebErrors.addLast(line.take(400))
+        }
+    }
+
+    private fun syncOwnerCookieForUrl(url: String) {
+        val cookie = OmbApplication.instance.webViewOwnerCookie ?: return
+        if (!url.startsWith(localOrigin())) return
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setCookie(localOrigin(), "$cookie; Path=/; HttpOnly; SameSite=Lax")
+            cm.flush()
+        }
+    }
+
+    fun markWebViewRendered() {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            pageRendered = true
+            webView.removeCallbacks(bootWatchdogRunnable)
+            bootOverlay.visibility = View.GONE
+        }
+    }
+
+    private fun checkRootMountedAndReveal(attempt: Int) {
+        if (isFinishing || isDestroyed || pageRendered) return
+        webView.evaluateJavascript("(function(){try{var r=document.getElementById('root');return r?r.childElementCount:-1;}catch(e){return -2;}})()") { raw ->
+            val count = raw?.trim()?.toIntOrNull() ?: -1
+            if (count > 0) {
+                markWebViewRendered()
+            } else if (attempt < 4 && !pageRendered) {
+                webView.postDelayed({ checkRootMountedAndReveal(attempt + 1) }, 350L)
+            } else if (!pageRendered) {
+                val url = webView.url ?: initialWorkspaceUrl()
+                showWebBootError("Dashboard UI rendered blank (#root children=$count) at $url")
+            }
+        }
+    }
+
+    fun showWebBootError(message: String) {
+        recordWebError(message)
+        runOnUiThread {
+            if (isFinishing || isDestroyed || pageRendered) return@runOnUiThread
+            webView.removeCallbacks(bootWatchdogRunnable)
+            bootSpinner.visibility = View.GONE
+            bootLabel.text = "Unable to open OpenMausBot dashboard"
+            val webEvents = synchronized(recentWebErrors) { recentWebErrors.joinToString("
+") }
+            val srvTail = runCatching { appServerTail() }.getOrDefault("")
+            val combined = buildString {
+                append(message)
+                if (webEvents.isNotBlank()) {
+                    append("
+
+Web events:
+").append(webEvents)
+                }
+                if (srvTail.isNotBlank()) {
+                    append("
+
+Server tail:
+").append(srvTail)
+                }
+            }
+            bootLogText.text = combined
+            bootLogScroll.visibility = View.VISIBLE
+            bootLogScroll.post { bootLogScroll.fullScroll(View.FOCUS_DOWN) }
+            bootActionsRow.visibility = View.VISIBLE
+            bootOverlay.visibility = View.VISIBLE
+        }
+    }
+
+    private fun appServerTail(): String =
+        OmbApplication.instance.runtimeManager.readRecentServerLog(maxLines = 40, maxChars = 6_000)
+
     fun loadWorkspaceUrl(url: String) {
         refreshDocumentStartScripts()
         runOnUiThread {
+            pageRendered = false
+            syncOwnerCookieForUrl(url)
+            bootSpinner.visibility = View.VISIBLE
+            bootLabel.text = "Loading workspace..."
+            bootLogScroll.visibility = View.GONE
+            bootActionsRow.visibility = View.GONE
+            bootOverlay.visibility = View.VISIBLE
+            webView.removeCallbacks(bootWatchdogRunnable)
+            webView.postDelayed(bootWatchdogRunnable, 12_000L)
             webView.loadUrl(url)
         }
     }

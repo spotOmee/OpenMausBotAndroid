@@ -16,13 +16,17 @@ import com.openmausbot.app.runtime.AndroidRuntimeManager
 import com.openmausbot.app.screen.ScreenCaptureManager
 import com.openmausbot.app.screen.ScreenFrame
 import com.openmausbot.app.voice.AndroidSpeechBridge
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -36,6 +40,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
@@ -51,6 +57,7 @@ class AndroidHostBridgeServer(
 ) {
     private val executor = Executors.newCachedThreadPool()
     private val wsClients = CopyOnWriteArrayList<WsClient>()
+    private val pendingApprovals = ConcurrentHashMap<String, Channel<JsonObject>>()
     private var serverSocket: ServerSocket? = null
 
     val port: Int get() = serverSocket?.localPort ?: 0
@@ -90,6 +97,102 @@ class AndroidHostBridgeServer(
         val encoded = payload.toString()
         for (client in wsClients) {
             if (!client.sendText(encoded)) wsClients.remove(client)
+        }
+    }
+
+    suspend fun requestTrustedApprovalMode(botId: String, mode: String, options: JsonObject?): JsonObject {
+        if (wsClients.isEmpty()) throw IllegalStateException("The embedded bot server is unavailable")
+        if (botId.isBlank()) throw IllegalArgumentException("Invalid bot id for trusted approval mode")
+        if (mode !in TRUSTED_APPROVAL_MODES) throw IllegalArgumentException("Invalid trusted approval mode: $mode")
+
+        val requestId = UUID.randomUUID().toString()
+        val channel = Channel<JsonObject>(Channel.UNLIMITED)
+        pendingApprovals[requestId] = channel
+        val opts = options ?: buildJsonObject { }
+        val threadOnly = opts["threadOnly"]?.jsonPrimitive?.booleanOrNull == true
+        val allThreads = opts["allThreads"]?.jsonPrimitive?.booleanOrNull == true
+        val threadId = opts["threadId"]?.jsonPrimitive?.contentOrNull
+        var posted = false
+
+        try {
+            val requestFrame = buildTrustedApprovalRequestJson(requestId, botId, mode, opts)
+            sendParentMessage(requestFrame)
+            posted = true
+
+            val resultFrame = awaitApprovalFrame(channel, "approval-trusted-mode-result")
+            if (resultFrame["ok"]?.jsonPrimitive?.booleanOrNull != true) {
+                throw IllegalStateException(resultFrame["error"]?.jsonPrimitive?.contentOrNull ?: "The approval mode could not be enabled")
+            }
+            val initialBot = resultFrame["bot"] as? JsonObject
+                ?: throw IllegalStateException("Missing bot in trusted approval-mode result")
+
+            if (mode != "full" && mode != "custom") {
+                return initialBot
+            }
+
+            val stages = listOf(
+                "approval-trusted-mode-confirm" to "approval-trusted-mode-confirm-result",
+                "approval-trusted-mode-activate" to "approval-trusted-mode-activate-result",
+                "approval-trusted-mode-finalize" to "approval-trusted-mode-finalize-result",
+            )
+            for ((sendType, replyType) in stages) {
+                sendParentMessage(buildJsonObject {
+                    put("type", JsonPrimitive(sendType))
+                    put("requestId", JsonPrimitive(requestId))
+                    put("botId", JsonPrimitive(botId))
+                    put("mode", JsonPrimitive(mode))
+                })
+                val reply = awaitApprovalFrame(channel, replyType)
+                if (reply["ok"]?.jsonPrimitive?.booleanOrNull != true) {
+                    throw IllegalStateException(reply["error"]?.jsonPrimitive?.contentOrNull ?: "The approval mode handshake was refused")
+                }
+            }
+
+            sendParentMessage(buildJsonObject {
+                put("type", JsonPrimitive("approval-trusted-mode-commit"))
+                put("requestId", JsonPrimitive(requestId))
+                put("botId", JsonPrimitive(botId))
+                put("mode", JsonPrimitive(mode))
+            })
+
+            if (threadOnly || allThreads) {
+                val commitReply = awaitApprovalFrame(channel, "approval-trusted-mode-commit-result")
+                if (commitReply["ok"]?.jsonPrimitive?.booleanOrNull != true) {
+                    throw IllegalStateException(commitReply["error"]?.jsonPrimitive?.contentOrNull ?: "The thread approval change was not committed")
+                }
+                return (commitReply["bot"] as? JsonObject) ?: initialBot
+            }
+            return initialBot
+        } catch (err: Throwable) {
+            if (posted && (mode == "full" || mode == "custom")) {
+                val rollbackOpts = buildJsonObject {
+                    if (allThreads) put("allThreads", JsonPrimitive(true))
+                    else if (threadOnly && !threadId.isNullOrBlank()) {
+                        put("threadId", JsonPrimitive(threadId))
+                        put("threadOnly", JsonPrimitive(true))
+                    }
+                }
+                runCatching {
+                    sendParentMessage(buildTrustedApprovalRequestJson(UUID.randomUUID().toString(), botId, "ask", rollbackOpts))
+                }
+            }
+            throw err
+        } finally {
+            pendingApprovals.remove(requestId)
+            channel.close()
+        }
+    }
+
+    private suspend fun awaitApprovalFrame(channel: Channel<JsonObject>, expectedType: String): JsonObject {
+        return withTimeout(10_000L) {
+            while (true) {
+                val msg = channel.receive()
+                if (msg["type"]?.jsonPrimitive?.contentOrNull == expectedType) {
+                    return@withTimeout msg
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            error("Unreachable")
         }
     }
 
@@ -252,8 +355,14 @@ class AndroidHostBridgeServer(
                     val obj = runCatching {
                         Json.parseToJsonElement(frame.second.toString(Charsets.UTF_8)).jsonObject
                     }.getOrNull() ?: continue
-                    if (obj["type"]?.jsonPrimitive?.content == BotWebViewManager.PANE_MESSAGE) {
+                    val msgType = obj["type"]?.jsonPrimitive?.contentOrNull
+                    if (msgType == BotWebViewManager.PANE_MESSAGE) {
                         botWebViewManager.handlePaneCommand(obj)
+                    } else if (msgType != null && msgType.startsWith("approval-trusted-mode-")) {
+                        val reqId = obj["requestId"]?.jsonPrimitive?.contentOrNull
+                        if (!reqId.isNullOrBlank()) {
+                            pendingApprovals[reqId]?.trySend(obj)
+                        }
                     }
                 }
             }
@@ -467,6 +576,44 @@ class AndroidHostBridgeServer(
     }
 
     companion object {
+        private val TRUSTED_APPROVAL_MODES = setOf("ask", "edits", "auto", "full", "custom")
+
+        fun buildTrustedApprovalRequestJson(
+            requestId: String,
+            botId: String,
+            mode: String,
+            options: JsonObject? = null,
+        ): JsonObject = buildJsonObject {
+            put("type", JsonPrimitive("approval-trusted-mode-set"))
+            put("requestId", JsonPrimitive(requestId))
+            put("botId", JsonPrimitive(botId))
+            put("mode", JsonPrimitive(mode))
+            if (options != null) {
+                if (options["acknowledgeLocalAuto"]?.jsonPrimitive?.booleanOrNull == true) {
+                    put("acknowledgeLocalAuto", JsonPrimitive(true))
+                }
+                options["threadId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                    put("threadId", JsonPrimitive(it))
+                }
+                if (options["threadOnly"]?.jsonPrimitive?.booleanOrNull == true) {
+                    put("threadOnly", JsonPrimitive(true))
+                }
+                if (options["allThreads"]?.jsonPrimitive?.booleanOrNull == true) {
+                    put("allThreads", JsonPrimitive(true))
+                }
+                if (options["refreshPermissions"]?.jsonPrimitive?.booleanOrNull == true) {
+                    put("refreshPermissions", JsonPrimitive(true))
+                }
+                val modelSel = options["modelSelection"] as? JsonObject
+                if (modelSel != null) {
+                    put("modelSelection", modelSel)
+                    options["updateBotDefault"]?.jsonPrimitive?.booleanOrNull?.let {
+                        put("updateBotDefault", JsonPrimitive(it))
+                    }
+                }
+            }
+        }
+
         fun computeWebSocketAccept(key: String): String {
             val digest = MessageDigest.getInstance("SHA-1")
                 .digest((key.trim() + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII))

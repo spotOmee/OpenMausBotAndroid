@@ -40,6 +40,9 @@ class OmbApplication : Application() {
     var serverPort: Int = 8799
 
     @Volatile
+    var webViewOwnerCookie: String? = null
+
+    @Volatile
     var pendingPairingLink: String? = null
 
     @Volatile
