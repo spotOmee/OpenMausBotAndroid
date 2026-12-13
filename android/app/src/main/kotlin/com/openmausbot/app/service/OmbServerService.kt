@@ -1,6 +1,7 @@
 package com.openmausbot.app.service
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -10,10 +11,12 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.openmausbot.app.MainActivity
 import com.openmausbot.app.OmbApplication
 import com.openmausbot.app.R
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.MediaType.Companion.toMediaType
@@ -39,14 +43,18 @@ data class ServerBootState(
     val stage: ServerBootStage,
     val detail: String,
     val port: Int = 8799,
+    val errorLog: String? = null,
+    val attempt: Int = 0,
 )
 
 class OmbServerService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var supervisorJob: Job? = null
-    private var nodeProcess: Process? = null
+    @Volatile private var nodeProcess: Process? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    @Volatile private var retrySignal = CompletableDeferred<Unit>()
+    @Volatile private var unreadBadge: Int = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -58,6 +66,18 @@ class OmbServerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat()
         updateWakeLocks()
+        when (intent?.action) {
+            ACTION_RETRY -> {
+                retrySignal.complete(Unit)
+            }
+            ACTION_UNREAD -> {
+                unreadBadge = intent.getIntExtra(EXTRA_UNREAD_COUNT, 0).coerceAtLeast(0)
+                if (state.value.stage == ServerBootStage.READY) {
+                    val base = "Running on 127.0.0.1:${state.value.port}"
+                    updateNotification(if (unreadBadge > 0) "$base · $unreadBadge unread" else base)
+                }
+            }
+        }
         if (supervisorJob == null || supervisorJob?.isActive != true) {
             supervisorJob = serviceScope.launch { runSupervisorLoop() }
         }
@@ -74,6 +94,12 @@ class OmbServerService : Service() {
             )
         } else {
             startForeground(NOTIF_ID, notif)
+        }
+    }
+
+    private fun updateNotification(text: String) {
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, buildNotification(text))
         }
     }
 
@@ -99,6 +125,12 @@ class OmbServerService : Service() {
         }
     }
 
+    private suspend fun waitWithRetry(ms: Long) {
+        val sig = retrySignal
+        withTimeoutOrNull(ms) { sig.await() }
+        if (retrySignal.isCompleted) retrySignal = CompletableDeferred()
+    }
+
     private suspend fun runSupervisorLoop() {
         val app = OmbApplication.instance
         val bridgePort = app.bridgeServer.start()
@@ -107,23 +139,37 @@ class OmbServerService : Service() {
         var failures = 0
         while (serviceScope.isActive) {
             try {
-                state.value = ServerBootState(ServerBootStage.PREPARING, "Preparing Node 24 runtime & certificates...")
+                state.value = ServerBootState(ServerBootStage.PREPARING, "Preparing Node 24 runtime & certificates...", app.serverPort, attempt = failures)
                 val manifest = app.runtimeManager.ensurePrepared()
                 val nodeBin = app.runtimeManager.nodeBinary
-                val entryJs = File(app.runtimeManager.runtimeDir, "dist-server/index.js")
+                val entryJs = app.runtimeManager.serverEntryFile
+                val uiIndex = File(app.runtimeManager.staticDistDir, "index.html")
                 if (!nodeBin.exists()) {
-                    state.value = ServerBootState(ServerBootStage.ERROR, "Missing bundled Node binary (${manifest.abi})")
-                    delay(5000)
+                    val msg = "Missing bundled Node binary (${manifest.abi})"
+                    state.value = ServerBootState(ServerBootStage.ERROR, msg, app.serverPort, msg, failures)
+                    updateNotification(msg)
+                    waitWithRetry(5000)
                     continue
                 }
                 if (!entryJs.isFile) {
-                    state.value = ServerBootState(ServerBootStage.ERROR, "Missing bundled server entrypoint")
-                    delay(5000)
+                    val msg = "Missing bundled server entrypoint"
+                    state.value = ServerBootState(ServerBootStage.ERROR, msg, app.serverPort, msg, failures)
+                    updateNotification(msg)
+                    waitWithRetry(5000)
+                    continue
+                }
+                if (!uiIndex.isFile) {
+                    val msg = "Missing bundled dashboard web assets (dist/index.html)"
+                    state.value = ServerBootState(ServerBootStage.ERROR, msg, app.serverPort, msg, failures)
+                    updateNotification(msg)
+                    waitWithRetry(5000)
                     continue
                 }
 
-                state.value = ServerBootState(ServerBootStage.STARTING, "Starting OpenMausBot server...", app.serverPort)
-                val logFile = File(app.runtimeManager.logsDir, "android-server.log")
+                state.value = ServerBootState(ServerBootStage.STARTING, "Starting OpenMausBot server...", app.serverPort, attempt = failures)
+                app.runtimeManager.trimServerLogIfNeeded()
+                val logFile = app.runtimeManager.serverLogFile()
+                val logStartOffset = logFile.length().coerceAtLeast(0L)
                 val env = app.runtimeManager.serverEnvironment(
                     port = app.serverPort,
                     bridgeUrl = bridgeUrl,
@@ -144,49 +190,76 @@ class OmbServerService : Service() {
                 if (healthy) {
                     failures = 0
                     hydrateVaultCredentials(app.serverPort, app.desktopMutationToken)
-                    state.value = ServerBootState(ServerBootStage.READY, "Running on 127.0.0.1:${app.serverPort}", app.serverPort)
+                    val readyDetail = "Running on 127.0.0.1:${app.serverPort}"
+                    state.value = ServerBootState(ServerBootStage.READY, readyDetail, app.serverPort)
+                    updateNotification(if (unreadBadge > 0) "$readyDetail · $unreadBadge unread" else readyDetail)
+                } else if (proc.isAlive) {
+                    runCatching { proc.destroy() }
+                    runCatching { proc.waitFor(3, TimeUnit.SECONDS) }
+                    if (proc.isAlive) runCatching { proc.destroyForcibly() }
                 }
 
                 val exitCode = proc.waitFor()
                 nodeProcess = null
                 if (!serviceScope.isActive) break
                 failures++
+                val recentLog = app.runtimeManager.readRecentServerLog(fromOffset = logStartOffset)
+                val lastMeaningfulLine = recentLog.lineSequence().lastOrNull { it.isNotBlank() }?.take(140)
+                val summary = if (!healthy && lastMeaningfulLine != null) {
+                    "Engine exited ($exitCode): $lastMeaningfulLine"
+                } else {
+                    "Engine exited ($exitCode); restarting..."
+                }
+                if (recentLog.isNotBlank()) {
+                    Log.e(TAG, "Server exited ($exitCode):\n$recentLog")
+                }
                 state.value = ServerBootState(
-                    ServerBootStage.ERROR,
-                    "Engine exited ($exitCode); restarting...",
-                    app.serverPort,
+                    stage = ServerBootStage.ERROR,
+                    detail = summary,
+                    port = app.serverPort,
+                    errorLog = recentLog.ifBlank { null },
+                    attempt = failures,
                 )
-                delay((1000L * failures).coerceAtMost(8000L))
+                updateNotification("Engine exited ($exitCode); retrying...")
+                waitWithRetry((1500L * failures).coerceAtMost(8000L))
             } catch (err: Throwable) {
                 failures++
+                val recentLog = runCatching { app.runtimeManager.readRecentServerLog() }.getOrDefault("")
+                val msg = err.message ?: "Server launch error"
+                Log.e(TAG, "Server launch error", err)
                 state.value = ServerBootState(
-                    ServerBootStage.ERROR,
-                    err.message ?: "Server launch error",
-                    app.serverPort,
+                    stage = ServerBootStage.ERROR,
+                    detail = msg,
+                    port = app.serverPort,
+                    errorLog = recentLog.ifBlank { msg },
+                    attempt = failures,
                 )
-                delay(3000)
+                waitWithRetry(3000)
             }
         }
     }
 
     private suspend fun waitUntilHealthy(port: Int, proc: Process): Boolean {
-        val deadline = System.currentTimeMillis() + 35_000L
+        val deadline = System.currentTimeMillis() + 40_000L
         while (System.currentTimeMillis() < deadline) {
             if (!proc.isAlive) return false
-            val ok = runCatching {
-                val conn = URL("http://127.0.0.1:$port/").openConnection() as HttpURLConnection
-                conn.connectTimeout = 600
-                conn.readTimeout = 600
-                conn.requestMethod = "GET"
-                val code = conn.responseCode
-                conn.disconnect()
-                code in 200..499
-            }.getOrDefault(false)
-            if (ok) return true
+            val healthOk = probeHttp(port, "/api/health") == 200
+            val uiOk = healthOk && probeHttp(port, "/") == 200
+            if (uiOk) return true
             delay(250)
         }
         return false
     }
+
+    private fun probeHttp(port: Int, path: String): Int = runCatching {
+        val conn = URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection
+        conn.connectTimeout = 800
+        conn.readTimeout = 800
+        conn.requestMethod = "GET"
+        val code = conn.responseCode
+        conn.disconnect()
+        code
+    }.getOrDefault(0)
 
     private fun hydrateVaultCredentials(port: Int, mutationToken: String) {
         val creds = OmbApplication.instance.keystoreVault.getCredentials()
@@ -209,7 +282,7 @@ class OmbServerService : Service() {
             this,
             0,
             Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, "omb_server")
             .setSmallIcon(R.drawable.ic_maus_mark)
@@ -231,7 +304,11 @@ class OmbServerService : Service() {
     }
 
     companion object {
+        private const val TAG = "OmbServerService"
         const val NOTIF_ID = 1001
+        const val ACTION_RETRY = "com.openmausbot.app.ACTION_RETRY_SERVER"
+        const val ACTION_UNREAD = "com.openmausbot.app.ACTION_UPDATE_UNREAD"
+        const val EXTRA_UNREAD_COUNT = "unread_count"
         val state = MutableStateFlow(ServerBootState(ServerBootStage.PREPARING, "Initializing..."))
         private val http = OkHttpClient.Builder().connectTimeout(3, TimeUnit.SECONDS).build()
 
@@ -242,6 +319,22 @@ class OmbServerService : Service() {
             } else {
                 context.startService(intent)
             }
+        }
+
+        fun retry(context: Context) {
+            val intent = Intent(context, OmbServerService::class.java).setAction(ACTION_RETRY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun updateUnreadBadge(context: Context, count: Int) {
+            val intent = Intent(context, OmbServerService::class.java)
+                .setAction(ACTION_UNREAD)
+                .putExtra(EXTRA_UNREAD_COUNT, count)
+            runCatching { context.startService(intent) }
         }
     }
 }

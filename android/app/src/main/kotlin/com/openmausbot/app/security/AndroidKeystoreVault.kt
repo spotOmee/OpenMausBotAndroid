@@ -54,6 +54,35 @@ class AndroidKeystoreVault(context: Context) {
         }.apply()
     }
 
+    fun getWindowFrame(): Boolean = prefs.getBoolean(KEY_WINDOW_FRAME, true)
+    fun setWindowFrame(enabled: Boolean) { prefs.edit().putBoolean(KEY_WINDOW_FRAME, enabled).apply() }
+
+    fun getRailHidden(): Boolean = prefs.getBoolean(KEY_RAIL_HIDDEN, false)
+    fun setRailHidden(hidden: Boolean) { prefs.edit().putBoolean(KEY_RAIL_HIDDEN, hidden).apply() }
+
+    fun getLocalColor(): String? = prefs.getString(KEY_LOCAL_COLOR, null)
+    fun setLocalColor(color: String?) {
+        prefs.edit().apply {
+            if (color.isNullOrBlank()) remove(KEY_LOCAL_COLOR) else putString(KEY_LOCAL_COLOR, color)
+        }.apply()
+    }
+
+    fun getActiveWorkspaceId(): String = prefs.getString(KEY_ACTIVE_WORKSPACE, "local") ?: "local"
+    fun setActiveWorkspaceId(id: String) { prefs.edit().putString(KEY_ACTIVE_WORKSPACE, id).apply() }
+
+    fun getSavedWorkspacesJson(): String = prefs.getString(KEY_SAVED_WORKSPACES, "[]") ?: "[]"
+    fun setSavedWorkspacesJson(raw: String) { prefs.edit().putString(KEY_SAVED_WORKSPACES, raw).apply() }
+
+    fun getSeenNoticesJson(): String = prefs.getString(KEY_SEEN_NOTICES, "[]") ?: "[]"
+    fun setSeenNoticesJson(raw: String) { prefs.edit().putString(KEY_SEEN_NOTICES, raw).apply() }
+
+    fun getUpdatesConsentJson(): String? = prefs.getString(KEY_UPDATES_CONSENT, null)
+    fun setUpdatesConsentJson(raw: String?) {
+        prefs.edit().apply {
+            if (raw.isNullOrBlank()) remove(KEY_UPDATES_CONSENT) else putString(KEY_UPDATES_CONSENT, raw)
+        }.apply()
+    }
+
     fun getCredentials(): Map<String, String> {
         val raw = prefs.getString(KEY_CREDENTIALS_JSON, null) ?: return emptyMap()
         return runCatching {
@@ -83,6 +112,13 @@ class AndroidKeystoreVault(context: Context) {
         private const val KEY_KEEP_AWAKE = "keep_awake"
         private const val KEY_ANALYTICS = "analytics"
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_WINDOW_FRAME = "window_frame"
+        private const val KEY_RAIL_HIDDEN = "rail_hidden"
+        private const val KEY_LOCAL_COLOR = "local_color"
+        private const val KEY_ACTIVE_WORKSPACE = "active_workspace"
+        private const val KEY_SAVED_WORKSPACES = "saved_workspaces"
+        private const val KEY_SEEN_NOTICES = "seen_notices"
+        private const val KEY_UPDATES_CONSENT = "updates_consent"
         private const val KEY_CREDENTIALS_JSON = "credentials_json"
     }
 }

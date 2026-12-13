@@ -12,6 +12,7 @@ import com.openmausbot.app.runtime.AndroidRuntimeManager
 import com.openmausbot.app.screen.ScreenCaptureManager
 import com.openmausbot.app.security.AndroidKeystoreVault
 import com.openmausbot.app.voice.AndroidSpeechBridge
+import java.lang.ref.WeakReference
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -42,10 +43,16 @@ class OmbApplication : Application() {
     var pendingPairingLink: String? = null
 
     @Volatile
+    var pendingNotificationTargetJson: String? = null
+
+    @Volatile
     var pendingSharedPaths: List<String> = emptyList()
 
     @Volatile
     var onPointCaptureListener: ((path: String, prompt: String, x: Int, y: Int, w: Int, h: Int) -> Unit)? = null
+
+    @Volatile
+    var activeActivity: WeakReference<MainActivity>? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -83,6 +90,10 @@ class OmbApplication : Application() {
         nm.createNotificationChannel(
             NotificationChannel("omb_server", "OpenMausBot Engine", NotificationManager.IMPORTANCE_LOW)
                 .apply { description = "Keeps the local OpenMausBot server and routines running." },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel("omb_alerts", "Bot Notifications", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "Replies, approvals, and alerts from your bots." },
         )
         nm.createNotificationChannel(
             NotificationChannel("omb_capture", "Screen Capture", NotificationManager.IMPORTANCE_LOW)

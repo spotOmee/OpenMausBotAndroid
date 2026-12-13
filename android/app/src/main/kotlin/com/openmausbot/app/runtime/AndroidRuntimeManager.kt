@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 
 data class RuntimeManifest(
     val appVersion: String,
@@ -29,6 +30,7 @@ class AndroidRuntimeManager(private val context: Context) {
     val logsDir: File = File(dataDir, "logs")
     val binDir: File = File(context.filesDir, "bin")
     val tmpDir: File = File(context.cacheDir, "tmp")
+    val compileCacheDir: File = File(context.cacheDir, "node-compile")
     val caCertFile: File = File(runtimeDir, "tls/ca-bundle.crt")
     val nativeLibDir: File = File(context.applicationInfo.nativeLibraryDir)
 
@@ -36,6 +38,59 @@ class AndroidRuntimeManager(private val context: Context) {
     val prootBinary: File get() = File(nativeLibDir, "libomb_proot.so")
     val prootLoaderBinary: File get() = File(nativeLibDir, "libomb_proot_loader.so")
     val resvgBinary: File get() = File(nativeLibDir, "libomb_resvg.so")
+    val staticDistDir: File get() = File(runtimeDir, "dist")
+    val serverEntryFile: File
+        get() = File(runtimeDir, "dist-server/desktop-entry.mjs").takeIf { it.isFile }
+            ?: File(runtimeDir, "dist-server/index.js")
+
+    fun serverLogFile(): File = File(logsDir, "android-server.log")
+
+    fun trimServerLogIfNeeded(maxBytes: Long = 512L * 1024L, keepBytes: Int = 128 * 1024) {
+        val logFile = serverLogFile()
+        if (!logFile.isFile || logFile.length() <= maxBytes) return
+        runCatching {
+            val total = logFile.length()
+            val tail = RandomAccessFile(logFile, "r").use { raf ->
+                val start = (total - keepBytes).coerceAtLeast(0L)
+                raf.seek(start)
+                val buf = ByteArray((total - start).toInt())
+                raf.readFully(buf)
+                buf
+            }
+            val firstNewline = tail.indexOf('\n'.code.toByte())
+            val sliced = if (firstNewline in 0 until tail.size - 1) {
+                tail.copyOfRange(firstNewline + 1, tail.size)
+            } else tail
+            logFile.writeBytes(sliced)
+        }
+    }
+
+    fun readRecentServerLog(fromOffset: Long = 0L, maxLines: Int = 24, maxChars: Int = 2200): String {
+        val logFile = serverLogFile()
+        if (!logFile.isFile) return ""
+        return runCatching {
+            val len = logFile.length()
+            val windowBytes = 64 * 1024L
+            val readStart = when {
+                fromOffset in 1 until len -> fromOffset.coerceAtLeast(len - windowBytes)
+                len > windowBytes -> len - windowBytes
+                else -> 0L
+            }
+            val chunk = RandomAccessFile(logFile, "r").use { raf ->
+                raf.seek(readStart)
+                val buf = ByteArray((len - readStart).toInt().coerceAtLeast(0))
+                raf.readFully(buf)
+                buf.toString(Charsets.UTF_8)
+            }
+            val lines = chunk.lineSequence()
+                .map { it.trimEnd() }
+                .filter { it.isNotBlank() }
+                .toList()
+                .takeLast(maxLines)
+            val joined = lines.joinToString("\n")
+            if (joined.length > maxChars) joined.takeLast(maxChars) else joined
+        }.getOrDefault("")
+    }
 
     fun ensurePrepared(): RuntimeManifest {
         homeDir.mkdirs()
@@ -46,13 +101,16 @@ class AndroidRuntimeManager(private val context: Context) {
         logsDir.mkdirs()
         binDir.mkdirs()
         tmpDir.mkdirs()
+        compileCacheDir.mkdirs()
 
         val packagedStamp = runCatching {
             context.assets.open("omb-runtime/runtime-manifest.json").bufferedReader().use { it.readText() }
         }.getOrNull()
 
         val stampFile = File(runtimeDir, "runtime-manifest.json")
-        val needsExtract = !runtimeDir.exists() || !File(runtimeDir, "dist-server/index.js").isFile ||
+        val needsExtract = !runtimeDir.exists() ||
+            !File(runtimeDir, "dist-server/index.js").isFile ||
+            !File(staticDistDir, "index.html").isFile ||
             (packagedStamp != null && (!stampFile.isFile || stampFile.readText() != packagedStamp))
 
         if (needsExtract) {
@@ -60,7 +118,9 @@ class AndroidRuntimeManager(private val context: Context) {
             staging.deleteRecursively()
             staging.mkdirs()
             copyAssetDir("omb-runtime", staging)
-            if (File(staging, "dist-server/index.js").isFile) {
+            val stagedServerReady = File(staging, "dist-server/index.js").isFile
+            val stagedUiReady = File(staging, "dist/index.html").isFile
+            if (stagedServerReady && stagedUiReady) {
                 runtimeDir.deleteRecursively()
                 if (!staging.renameTo(runtimeDir)) {
                     staging.copyRecursively(runtimeDir, overwrite = true)
@@ -100,31 +160,37 @@ class AndroidRuntimeManager(private val context: Context) {
         bridgeUrl: String,
         bridgeToken: String,
         manifest: RuntimeManifest,
-    ): Map<String, String> = linkedMapOf(
-        "LD_LIBRARY_PATH" to nativeLibDir.absolutePath,
-        "HOME" to homeDir.absolutePath,
-        "OMB_DATA_DIR" to dataDir.absolutePath,
-        "TMPDIR" to tmpDir.absolutePath,
-        "SHELL" to "/system/bin/sh",
-        "OMB_PORT" to port.toString(),
-        "OMB_DESKTOP_PARENT" to "1",
-        "OMB_RESOURCES_PATH" to runtimeDir.absolutePath,
-        "OMB_APP_VERSION" to manifest.appVersion,
-        "OMB_ANDROID_BIN_DIR" to binDir.absolutePath,
-        "OMB_ANDROID_BRIDGE_URL" to bridgeUrl,
-        "OMB_ANDROID_BRIDGE_TOKEN" to bridgeToken,
-        "OMB_ANDROID_DNS_SERVERS" to activeDnsServers().joinToString(","),
-        "PROOT_NO_SECCOMP" to "1",
-    ).apply {
-        if (caCertFile.isFile) {
-            put("SSL_CERT_FILE", caCertFile.absolutePath)
-            put("NODE_EXTRA_CA_CERTS", caCertFile.absolutePath)
-        }
-        if (resvgBinary.exists()) {
-            put("OMB_RESVG_NODE_PATH", resvgBinary.absolutePath)
-        }
-        if (prootLoaderBinary.exists()) {
-            put("PROOT_LOADER", prootLoaderBinary.absolutePath)
+    ): Map<String, String> {
+        val existingPath = System.getenv("PATH")?.takeIf { it.isNotBlank() } ?: "/system/bin:/vendor/bin"
+        return linkedMapOf(
+            "LD_LIBRARY_PATH" to nativeLibDir.absolutePath,
+            "PATH" to "${binDir.absolutePath}:$existingPath",
+            "HOME" to homeDir.absolutePath,
+            "OMB_DATA_DIR" to dataDir.absolutePath,
+            "TMPDIR" to tmpDir.absolutePath,
+            "SHELL" to "/system/bin/sh",
+            "OMB_PORT" to port.toString(),
+            "OMB_DESKTOP_PARENT" to "1",
+            "OMB_RESOURCES_PATH" to runtimeDir.absolutePath,
+            "OMB_STATIC_DIR" to staticDistDir.absolutePath,
+            "OMB_SERVER_COMPILE_CACHE" to compileCacheDir.absolutePath,
+            "OMB_APP_VERSION" to manifest.appVersion,
+            "OMB_ANDROID_BIN_DIR" to binDir.absolutePath,
+            "OMB_ANDROID_BRIDGE_URL" to bridgeUrl,
+            "OMB_ANDROID_BRIDGE_TOKEN" to bridgeToken,
+            "OMB_ANDROID_DNS_SERVERS" to activeDnsServers().joinToString(","),
+            "PROOT_NO_SECCOMP" to "1",
+        ).apply {
+            if (caCertFile.isFile) {
+                put("SSL_CERT_FILE", caCertFile.absolutePath)
+                put("NODE_EXTRA_CA_CERTS", caCertFile.absolutePath)
+            }
+            if (resvgBinary.exists()) {
+                put("OMB_RESVG_NODE_PATH", resvgBinary.absolutePath)
+            }
+            if (prootLoaderBinary.exists()) {
+                put("PROOT_LOADER", prootLoaderBinary.absolutePath)
+            }
         }
     }
 
